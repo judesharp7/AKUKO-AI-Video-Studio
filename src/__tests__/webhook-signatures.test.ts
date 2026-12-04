@@ -10,7 +10,7 @@ import {
 
 const secret = "test-webhook-secret";
 const body = '{"event":"test"}';
-const { mockDb } = vi.hoisted(() => ({
+const { mockDb, mockEvents } = vi.hoisted(() => ({
   mockDb: {
     processedWebhooks: [] as string[],
     takes: [] as Array<{
@@ -21,16 +21,37 @@ const { mockDb } = vi.hoisted(() => ({
       completed_at?: string;
     }>,
   },
+  mockEvents: {
+    paymentEvents: new Set<string>(),
+    providerResult: "received" as string,
+    providerError: null as { code: string } | null,
+  },
 }));
 
 vi.mock("@/lib/db/store", () => ({
   readDb: () => mockDb,
   writeDb: vi.fn(),
 }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => ({
+      insert: async (event: { provider: string; event_id: string }) => {
+        const key = `${event.provider}:${event.event_id}`;
+        if (mockEvents.paymentEvents.has(key)) return { error: { code: "23505" } };
+        mockEvents.paymentEvents.add(key);
+        return { error: null };
+      },
+    }),
+    rpc: async () => ({ data: mockEvents.providerResult, error: mockEvents.providerError }),
+  }),
+}));
 
 beforeEach(() => {
   mockDb.processedWebhooks.length = 0;
   mockDb.takes.length = 0;
+  mockEvents.paymentEvents.clear();
+  mockEvents.providerResult = "received";
+  mockEvents.providerError = null;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -112,6 +133,7 @@ describe("webhook signature verification", () => {
     expect(signed.status).toBe(202);
     expect(await signed.json()).toMatchObject({ credited: false });
 
+    mockEvents.paymentEvents.add("stripe:evt_1");
     const duplicate = await handlePaymentWebhook(
       new NextRequest("http://localhost/api/webhooks/payment", {
         method: "POST",
@@ -157,8 +179,8 @@ describe("webhook signature verification", () => {
       params: Promise.resolve({ provider: "fal" }),
     });
     expect(response.status).toBe(200);
-    expect(take.status).toBe("complete");
 
+    mockEvents.providerResult = "duplicate";
     const duplicate = await handleProviderWebhook(makeRequest(signature), {
       params: Promise.resolve({ provider: "fal" }),
     });

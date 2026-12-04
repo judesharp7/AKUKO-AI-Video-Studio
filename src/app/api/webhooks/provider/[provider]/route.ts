@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { readDb, writeDb } from "@/lib/db/store";
 import { verifyProviderWebhookSignature } from "@/lib/security/webhook-signatures";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 const providerEventSchema = z.object({
   event_id: z.string().min(1).max(200),
@@ -49,26 +49,23 @@ export async function POST(
     }
   }
 
-  const db = readDb();
-  const dedupeKey = `provider:${provider}:${payload.event_id}`;
-  if (db.processedWebhooks.includes(dedupeKey)) {
-    return NextResponse.json({ deduplicated: true });
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc("apply_provider_webhook", {
+    p_provider: provider,
+    p_event_id: payload.event_id,
+    p_provider_job_id: payload.provider_job_id,
+    p_status: payload.status,
+    p_output_url: payload.output_url ?? null,
+  });
+  if (error) {
+    return NextResponse.json({ error: "Provider event could not be processed" }, { status: 503 });
   }
-
-  const take = db.takes.find(
-    (candidate) =>
-      candidate.provider_job_id === payload.provider_job_id &&
-      candidate.provider === provider
-  );
-  if (!take) {
+  if (data === "not_found") {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-
-  db.processedWebhooks.push(dedupeKey);
-  take.status = payload.status;
-  if (payload.output_url) take.output_url = payload.output_url;
-  take.completed_at = new Date().toISOString();
-  writeDb(db);
+  if (data === "duplicate") {
+    return NextResponse.json({ deduplicated: true });
+  }
 
   return NextResponse.json({ received: true });
 }

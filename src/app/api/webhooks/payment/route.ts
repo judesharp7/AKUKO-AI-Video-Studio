@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { readDb, writeDb } from "@/lib/db/store";
 import { verifyPaymentWebhookSignature } from "@/lib/security/webhook-signatures";
+import { recordPaymentWebhook } from "@/lib/security/webhook-events";
 
 const paymentEventSchema = z.object({
   id: z.string().min(1).max(200).optional(),
@@ -87,13 +87,15 @@ export async function POST(req: NextRequest) {
       payload.event === "charge.completed" &&
       payload.data?.status === "successful");
 
-  const db = readDb();
-  const dedupeKey = `payment:${provider}:${eventId}`;
-  if (db.processedWebhooks.includes(dedupeKey)) {
+  let recorded: "recorded" | "duplicate";
+  try {
+    recorded = await recordPaymentWebhook(provider, eventId);
+  } catch {
+    return NextResponse.json({ error: "Webhook event could not be recorded" }, { status: 503 });
+  }
+  if (recorded === "duplicate") {
     return NextResponse.json({ deduplicated: true, credited: false });
   }
-  db.processedWebhooks.push(dedupeKey);
-  writeDb(db);
 
   if (isSuccessfulPayment) {
     // This application has no server-created payment-intent record to reconcile
