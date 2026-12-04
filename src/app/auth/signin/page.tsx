@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Film, Mail, ArrowRight, ShieldCheck } from "lucide-react";
 import { ErrorBanner } from "@/components/studio/StateFeedback";
+import { MotionProvider } from "@/components/motion/MotionProvider";
+import { ParallaxLayer } from "@/components/motion/ParallaxLayer";
+import { TiltCard } from "@/components/motion/TiltCard";
 
 export default function SignInPage() {
   const router = useRouter();
@@ -47,8 +50,13 @@ export default function SignInPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#0B0B10] px-4 py-12">
-      <div className="w-full max-w-md rounded-2xl border border-[#26262F] bg-[#15151C] p-8 space-y-6">
+    <MotionProvider>
+      <main className="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-[#0B0B10] px-4 py-12">
+        <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
+          <ParallaxLayer speed={0.04} className="absolute -left-24 top-12 h-72 w-72 rounded-full bg-violet-700/20 blur-[100px]" />
+          <ParallaxLayer speed={0.08} className="absolute -right-20 bottom-0 h-80 w-80 rounded-full bg-blue-600/15 blur-[110px]" />
+        </div>
+        <TiltCard maxTilt={2} className="w-full max-w-md rounded-2xl border border-[#26262F] bg-[#15151C] p-8 space-y-6">
         <div className="flex items-center gap-2.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl studio-gradient">
             <Film className="h-5 w-5 text-white" />
@@ -166,7 +174,8 @@ export default function SignInPage() {
             Back to home
           </Link>
         </p>
-      </div>
-    </div>
+        </TiltCard>
+      </main>
+    </MotionProvider>
   );
 }
