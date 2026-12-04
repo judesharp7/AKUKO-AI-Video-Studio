@@ -230,6 +230,7 @@ ALTER TABLE timelines ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subtitles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE exports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE job_runs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE provider_calls ENABLE ROW LEVEL SECURITY;
 
 -- Policies
 CREATE POLICY "Users can view own profile" ON users FOR SELECT USING (auth.uid() = id);
@@ -258,4 +259,80 @@ CREATE POLICY "Users manage project exports" ON exports FOR ALL
   USING (EXISTS (SELECT 1 FROM projects WHERE projects.id = exports.project_id AND projects.user_id = auth.uid()));
 CREATE POLICY "Users view project job runs" ON job_runs FOR SELECT
   USING (EXISTS (SELECT 1 FROM projects WHERE projects.id = job_runs.project_id AND projects.user_id = auth.uid()));
+
+CREATE POLICY "Users view project provider calls" ON provider_calls FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM takes
+      JOIN scenes ON scenes.id = takes.scene_id
+      JOIN projects ON projects.id = scenes.project_id
+      WHERE takes.id = provider_calls.take_id
+        AND projects.user_id = auth.uid()
+    )
+  );
+
+-- Keep public profile data synchronized with Supabase Auth.
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  INSERT INTO public.users (id, email, email_verified)
+  VALUES (
+    NEW.id,
+    NEW.email,
+    COALESCE(NEW.email_confirmed_at IS NOT NULL, FALSE)
+  )
+  ON CONFLICT (id) DO UPDATE
+  SET
+    email = EXCLUDED.email,
+    email_verified = EXCLUDED.email_verified,
+    updated_at = NOW();
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT OR UPDATE ON auth.users
+  FOR EACH ROW
+  EXECUTE FUNCTION public.handle_new_user();
+
+CREATE OR REPLACE FUNCTION public.set_updated_at()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.updated_at = NOW();
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS set_users_updated_at ON users;
+CREATE TRIGGER set_users_updated_at
+  BEFORE UPDATE ON users
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS set_projects_updated_at ON projects;
+CREATE TRIGGER set_projects_updated_at
+  BEFORE UPDATE ON projects
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS set_characters_updated_at ON characters;
+CREATE TRIGGER set_characters_updated_at
+  BEFORE UPDATE ON characters
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS set_scenes_updated_at ON scenes;
+CREATE TRIGGER set_scenes_updated_at
+  BEFORE UPDATE ON scenes
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
 

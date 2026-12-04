@@ -1,6 +1,7 @@
-import fs from "fs";
-import path from "path";
+import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "crypto";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   Asset,
   Character,
@@ -30,8 +31,6 @@ export interface StudioDatabase {
   processedWebhooks: string[];
 }
 
-const DATA_DIR = path.join(process.cwd(), ".akuko-data");
-const DATA_FILE = path.join(DATA_DIR, "studio-db.json");
 const LEGACY_DEMO_USER_ID = "00000000-0000-4000-8000-000000000001";
 
 function createInitialData(): StudioDatabase {
@@ -51,24 +50,34 @@ function createInitialData(): StudioDatabase {
   };
 }
 
-let memoryStore: StudioDatabase | null = null;
+interface StudioDatabaseContext {
+  userId: string;
+  database: StudioDatabase;
+  revision: number | null;
+  dirty: boolean;
+}
+
+export class StudioStoreError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "StudioStoreError";
+  }
+}
+
+const requestDatabase = new AsyncLocalStorage<StudioDatabaseContext>();
+let testDatabase: StudioDatabase | null = null;
 
 export function readDb(): StudioDatabase {
-  if (memoryStore) return removeLegacyDemoData(memoryStore);
-
-  try {
-    if (fs.existsSync(DATA_FILE)) {
-      const raw = fs.readFileSync(DATA_FILE, "utf-8");
-      memoryStore = removeLegacyDemoData(JSON.parse(raw) as StudioDatabase);
-      return memoryStore;
-    }
-  } catch {
-    // Fall back to fresh store if read fails (e.g. read-only serverless fs)
+  const context = requestDatabase.getStore();
+  if (context) return context.database;
+  if (process.env.NODE_ENV === "test") {
+    testDatabase ??= createInitialData();
+    return testDatabase;
   }
-
-  memoryStore = createInitialData();
-  writeDb(memoryStore);
-  return memoryStore;
+  throw new StudioStoreError("User data scope is not initialized.", 500);
 }
 
 function removeLegacyDemoData(db: StudioDatabase): StudioDatabase {
@@ -99,15 +108,127 @@ function removeLegacyDemoData(db: StudioDatabase): StudioDatabase {
 }
 
 export function writeDb(db: StudioDatabase): void {
-  memoryStore = db;
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+  const context = requestDatabase.getStore();
+  if (!context) {
+    if (process.env.NODE_ENV === "test") {
+      testDatabase = db;
+      return;
     }
-    fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2), "utf-8");
-  } catch {
-    // In read-only serverless environments (like Vercel), keep in-memory store
+    throw new StudioStoreError("User data scope is not initialized.", 500);
   }
+
+  assertDatabaseOwner(db, context.userId);
+  context.database = db;
+  context.dirty = true;
+}
+
+function assertDatabaseOwner(db: StudioDatabase, userId: string, status = 404): void {
+  const projectIds = new Set(db.projects.map((project) => project.id));
+  const sceneIds = new Set(db.scenes.map((scene) => scene.id));
+  const userOwned = [
+    ...db.users.map((user) => user.id),
+    ...db.projects.map((project) => project.user_id),
+    ...db.characters.map((character) => character.user_id),
+    ...db.assets.map((asset) => asset.user_id),
+    ...db.credit_ledger.map((entry) => entry.user_id),
+  ];
+
+  if (
+    userOwned.some((recordOwnerId) => recordOwnerId !== userId) ||
+    [...db.scenes, ...db.scripts, ...db.timelines, ...db.subtitles, ...db.exports].some(
+      (record) => !projectIds.has(record.project_id),
+    ) ||
+    db.takes.some((take) => !sceneIds.has(take.scene_id))
+  ) {
+    throw new StudioStoreError("User data failed ownership validation.", status);
+  }
+}
+
+export async function loadStudioDatabaseForUser(userId: string): Promise<{
+  database: StudioDatabase;
+  revision: number | null;
+}> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("user_studio_state")
+    .select("state, revision")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error) {
+    throw new StudioStoreError("Unable to load user data from Postgres.", 503);
+  }
+
+  const database = data ? validateStudioDatabase(data.state) : createInitialData();
+  assertDatabaseOwner(database, userId, 500);
+  return {
+    database: removeLegacyDemoData(database),
+    revision: data ? Number(data.revision) : null,
+  };
+}
+
+function validateStudioDatabase(value: unknown): StudioDatabase {
+  if (!value || typeof value !== "object") {
+    throw new StudioStoreError("Stored user data is invalid.", 500);
+  }
+  const state = value as Partial<StudioDatabase>;
+  const arrays: (keyof StudioDatabase)[] = [
+    "users",
+    "credit_ledger",
+    "projects",
+    "characters",
+    "scripts",
+    "scenes",
+    "takes",
+    "assets",
+    "timelines",
+    "subtitles",
+    "exports",
+    "processedWebhooks",
+  ];
+  if (arrays.some((key) => !Array.isArray(state[key]))) {
+    throw new StudioStoreError("Stored user data has an invalid shape.", 500);
+  }
+  return state as StudioDatabase;
+}
+
+export class StudioStoreConflictError extends StudioStoreError {
+  constructor() {
+    super("User data changed during this request. Please retry.", 409);
+    this.name = "StudioStoreConflictError";
+  }
+}
+
+export async function withUserStudioDatabase<T extends Response>(
+  userId: string,
+  handler: () => Promise<T>,
+): Promise<T> {
+  const { database, revision } = await loadStudioDatabaseForUser(userId);
+  const context: StudioDatabaseContext = {
+    userId,
+    database,
+    revision,
+    dirty: false,
+  };
+
+  return requestDatabase.run(context, async () => {
+    const response = await handler();
+    if (context.dirty && response.ok) {
+      const admin = createAdminClient();
+      const { data, error } = await admin.rpc("save_user_studio_state", {
+        p_user_id: userId,
+        p_state: context.database,
+        p_expected_revision: context.revision,
+      });
+
+      if (error) {
+        if (error.code === "40001") throw new StudioStoreConflictError();
+        throw new StudioStoreError("Unable to save user data to Postgres.", 503);
+      }
+      context.revision = Number(data);
+    }
+    return response;
+  });
 }
 
 export function ensureUserProfile(
