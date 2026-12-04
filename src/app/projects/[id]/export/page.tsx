@@ -3,9 +3,11 @@
 import { use, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { Download, Share2, Plus, CheckCircle2, Film, Sparkles } from "lucide-react";
+import { Download, Share2, Plus, CheckCircle2, Film } from "lucide-react";
 import { StudioStepbar } from "@/components/studio/StudioStepbar";
 import { ErrorBanner, LoadingActivity } from "@/components/studio/StateFeedback";
+import { MotionProvider } from "@/components/motion/MotionProvider";
+import { ScrollReveal } from "@/components/motion/ScrollReveal";
 import type { ExportRecord, ExportResolution, Project, Scene, UserProfile } from "@/types/database";
 
 export default function ExportPage({ params }: { params: Promise<{ id: string }> }) {
@@ -61,25 +63,29 @@ export default function ExportPage({ params }: { params: Promise<{ id: string }>
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0B10]">
-      <StudioStepbar
-        projectId={id}
-        projectName={projectData?.project?.name ?? "Project"}
-        currentStep="export"
-        creditBalance={userData?.user?.credit_balance}
-      />
+    <MotionProvider>
+      <div className="min-h-screen bg-[#0B0B10]">
+        <StudioStepbar
+          projectId={id}
+          projectName={projectData?.project?.name ?? "Project"}
+          currentStep="export"
+          creditBalance={userData?.user?.credit_balance}
+        />
 
-      <main className="mx-auto max-w-4xl p-6 space-y-8">
+        <main className="mx-auto max-w-4xl p-6 space-y-8">
+        <ScrollReveal>
         <div>
           <h1 className="text-2xl font-bold text-white">Final Preview &amp; Export</h1>
           <p className="text-sm text-[#A1A1AA]">
             Produce an immutable MP4 file with mixed voice, music, and burned-in subtitles.
           </p>
         </div>
+        </ScrollReveal>
 
         {error && <ErrorBanner message={error} />}
         {exporting && <LoadingActivity activity="Finalizing Video: concatenating scenes, mixing audio, and encoding MP4..." />}
 
+        <ScrollReveal delay={0.05}>
         <div className="rounded-2xl border border-[#26262F] bg-[#15151C] p-6 space-y-6">
           <h2 className="text-lg font-semibold text-white">Production Summary</h2>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
@@ -140,9 +146,11 @@ export default function ExportPage({ params }: { params: Promise<{ id: string }>
             {exporting ? "Encoding MP4..." : `Export ${resolution.toUpperCase()} MP4`}
           </button>
         </div>
+        </ScrollReveal>
 
         {latestExport && (
-          <div className="rounded-2xl border border-[#22C55E]/40 bg-[#15151C] p-6 space-y-4">
+          <ScrollReveal className="export-ready-panel">
+          <div className="export-ready-card rounded-2xl border border-[#22C55E]/40 bg-[#15151C] p-6 space-y-4">
             <div className="flex items-center gap-2 text-[#22C55E]">
               <CheckCircle2 className="h-5 w-5" />
               <h3 className="text-lg font-bold text-white">Your Video is Ready!</h3>
@@ -181,9 +189,11 @@ export default function ExportPage({ params }: { params: Promise<{ id: string }>
               </Link>
             </div>
           </div>
+          </ScrollReveal>
         )}
       </main>
-    </div>
+      </div>
+    </MotionProvider>
   );
 }
 
