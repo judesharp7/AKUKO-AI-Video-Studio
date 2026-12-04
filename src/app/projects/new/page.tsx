@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Film, Monitor, Smartphone, Square } from "lucide-react";
 import { ErrorBanner } from "@/components/studio/StateFeedback";
+import { MotionProvider } from "@/components/motion/MotionProvider";
+import { ScrollReveal } from "@/components/motion/ScrollReveal";
 import type { AspectRatio, VideoType } from "@/types/database";
 
 const DURATION_PRESETS = [5, 10, 15, 30, 45, 60];
@@ -58,8 +60,9 @@ export default function NewProjectPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0B10] px-4 py-10">
-      <div className="mx-auto max-w-2xl space-y-6">
+    <MotionProvider>
+      <div className="min-h-screen bg-[#0B0B10] px-4 py-10">
+        <div className="mx-auto max-w-2xl space-y-6">
         <Link
           href="/dashboard"
           className="inline-flex items-center gap-2 text-sm text-[#A1A1AA] hover:text-white transition"
@@ -68,6 +71,7 @@ export default function NewProjectPage() {
           Back to Dashboard
         </Link>
 
+        <ScrollReveal>
         <div className="rounded-2xl border border-[#26262F] bg-[#15151C] p-6 sm:p-8 space-y-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl studio-gradient">
@@ -187,8 +191,10 @@ export default function NewProjectPage() {
             </button>
           </form>
         </div>
+        </ScrollReveal>
+        </div>
       </div>
-    </div>
+    </MotionProvider>
   );
 }
 
