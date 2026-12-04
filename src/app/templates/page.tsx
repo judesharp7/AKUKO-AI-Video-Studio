@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Sparkles, ArrowRight } from "lucide-react";
 import { AppSidebar } from "@/components/studio/AppSidebar";
+import { MotionProvider } from "@/components/motion/MotionProvider";
+import { ScrollReveal } from "@/components/motion/ScrollReveal";
+import { TiltCard } from "@/components/motion/TiltCard";
 import type { AspectRatio, UserProfile, VideoType } from "@/types/database";
 
 const TEMPLATES: Array<{
@@ -52,7 +55,7 @@ export default function TemplatesPage() {
     queryFn: async () => (await fetch("/api/user")).json(),
   });
 
-  async function useTemplate(tpl: (typeof TEMPLATES)[number]) {
+  async function createTemplate(tpl: (typeof TEMPLATES)[number]) {
     setCreating(tpl.title);
     const res = await fetch("/api/projects", {
       method: "POST",
@@ -73,9 +76,11 @@ export default function TemplatesPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col lg:flex-row bg-[#0B0B10]">
-      <AppSidebar creditBalance={userData?.user?.credit_balance} plan={userData?.user?.plan} />
-      <main className="flex-1 p-6 lg:p-10 space-y-6 max-w-6xl">
+    <MotionProvider>
+      <div className="flex min-h-screen flex-col lg:flex-row bg-[#0B0B10]">
+        <AppSidebar creditBalance={userData?.user?.credit_balance} plan={userData?.user?.plan} />
+        <main className="flex-1 p-6 lg:p-10 space-y-6 max-w-6xl">
+        <ScrollReveal>
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
             <Sparkles className="h-6 w-6 text-[#7C5CFF]" />
@@ -83,10 +88,12 @@ export default function TemplatesPage() {
           </h1>
           <p className="text-sm text-[#A1A1AA] mt-1">Launch pre-configured studio workflows in one click.</p>
         </div>
+        </ScrollReveal>
 
         <div className="grid gap-5 sm:grid-cols-2">
-          {TEMPLATES.map((tpl) => (
-            <div key={tpl.title} className="rounded-2xl border border-[#26262F] bg-[#15151C] p-6 flex flex-col justify-between space-y-4">
+          {TEMPLATES.map((tpl, index) => (
+            <ScrollReveal key={tpl.title} delay={index * 0.05} className="h-full">
+            <TiltCard maxTilt={6} className="h-full rounded-2xl border border-[#26262F] bg-[#15151C] p-6 flex flex-col justify-between space-y-4">
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs text-[#A1A1AA]">
                   <span className="uppercase font-semibold text-[#7C5CFF]">{tpl.type}</span>
@@ -98,17 +105,19 @@ export default function TemplatesPage() {
               <button
                 type="button"
                 disabled={creating === tpl.title}
-                onClick={() => useTemplate(tpl)}
-                className="inline-flex items-center justify-center gap-2 rounded-xl studio-gradient px-4 py-2.5 text-sm font-semibold text-white hover:opacity-95 transition"
+                onClick={() => createTemplate(tpl)}
+                className="inline-flex items-center justify-center gap-2 rounded-xl studio-gradient px-4 py-2.5 text-sm font-semibold text-white transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
               >
                 {creating === tpl.title ? "Creating..." : "Use Template"}
                 <ArrowRight className="h-4 w-4" />
               </button>
-            </div>
+            </TiltCard>
+            </ScrollReveal>
           ))}
         </div>
-      </main>
-    </div>
+        </main>
+      </div>
+    </MotionProvider>
   );
 }
 

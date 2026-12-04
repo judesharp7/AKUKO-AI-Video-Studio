@@ -4,6 +4,9 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Coins, CreditCard, ShieldCheck, CheckCircle2 } from "lucide-react";
 import { AppSidebar } from "@/components/studio/AppSidebar";
+import { MotionProvider } from "@/components/motion/MotionProvider";
+import { ScrollReveal } from "@/components/motion/ScrollReveal";
+import { TiltCard } from "@/components/motion/TiltCard";
 import type { CreditLedgerEntry, UserProfile } from "@/types/database";
 
 export default function SettingsPage() {
@@ -33,18 +36,22 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col lg:flex-row bg-[#0B0B10]">
-      <AppSidebar creditBalance={user?.credit_balance} plan={user?.plan} />
-      <main className="flex-1 p-6 lg:p-10 space-y-8 max-w-5xl">
+    <MotionProvider>
+      <div className="flex min-h-screen flex-col lg:flex-row bg-[#0B0B10]">
+        <AppSidebar creditBalance={user?.credit_balance} plan={user?.plan} />
+        <main className="flex-1 p-6 lg:p-10 space-y-8 max-w-5xl">
+        <ScrollReveal>
         <div>
           <h1 className="text-2xl font-bold text-white">Account, Credits &amp; Billing</h1>
           <p className="text-sm text-[#A1A1AA] mt-1">
             Manage your studio plan, top up credits via Paystack or Stripe, and audit your credit ledger.
           </p>
         </div>
+        </ScrollReveal>
 
+        <ScrollReveal delay={0.04}>
         <div className="grid gap-6 md:grid-cols-2">
-          <div className="rounded-2xl border border-[#26262F] bg-[#15151C] p-6 space-y-4">
+          <TiltCard maxTilt={3} className="rounded-2xl border border-[#26262F] bg-[#15151C] p-6 space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs uppercase text-[#A1A1AA]">Current Balance</span>
               <span className="inline-flex items-center gap-1 text-xs text-[#22C55E]">
@@ -59,9 +66,9 @@ export default function SettingsPage() {
             <p className="text-xs text-[#A1A1AA]">
               Account: {user?.email} • Plan: <span className="capitalize text-white">{user?.plan}</span>
             </p>
-          </div>
+          </TiltCard>
 
-          <div className="rounded-2xl border border-[#26262F] bg-[#15151C] p-6 space-y-4">
+          <TiltCard maxTilt={3} className="rounded-2xl border border-[#26262F] bg-[#15151C] p-6 space-y-4">
             <h2 className="text-base font-semibold text-white flex items-center gap-2">
               <CreditCard className="h-4 w-4 text-[#7C5CFF]" />
               Top Up Studio Credits
@@ -84,10 +91,12 @@ export default function SettingsPage() {
               <ShieldCheck className="h-3.5 w-3.5 text-[#22C55E]" />
               Paystack / Flutterwave (Nigeria) &amp; Stripe (International) supported
             </p>
-          </div>
+          </TiltCard>
         </div>
+        </ScrollReveal>
 
         {/* Append-only Credit Ledger */}
+        <ScrollReveal delay={0.08}>
         <section className="rounded-2xl border border-[#26262F] bg-[#15151C] p-6 space-y-4">
           <h2 className="text-base font-semibold text-white">Credit Ledger (Audit Trail)</h2>
           <div className="overflow-x-auto">
@@ -117,8 +126,10 @@ export default function SettingsPage() {
             </table>
           </div>
         </section>
+        </ScrollReveal>
       </main>
-    </div>
+      </div>
+    </MotionProvider>
   );
 }
 

@@ -6,6 +6,9 @@ import { useRouter } from "next/navigation";
 import { Plus, Play, Clock, Layers, Sparkles, FileText, Wand2 } from "lucide-react";
 import { AppSidebar } from "@/components/studio/AppSidebar";
 import { EmptyState, LoadingActivity } from "@/components/studio/StateFeedback";
+import { MotionProvider } from "@/components/motion/MotionProvider";
+import { ScrollReveal } from "@/components/motion/ScrollReveal";
+import { TiltCard } from "@/components/motion/TiltCard";
 import type { Project, UserProfile } from "@/types/database";
 
 export default function DashboardPage() {
@@ -25,12 +28,14 @@ export default function DashboardPage() {
   const user = userData?.user;
 
   return (
-    <div className="flex min-h-screen flex-col lg:flex-row bg-[#0B0B10]">
-      <AppSidebar creditBalance={user?.credit_balance ?? 250} plan={user?.plan ?? "creator"} />
+    <MotionProvider>
+      <div className="flex min-h-screen flex-col lg:flex-row bg-[#0B0B10]">
+        <AppSidebar creditBalance={user?.credit_balance ?? 250} plan={user?.plan ?? "creator"} />
 
-      <main className="flex-1 p-6 lg:p-10 space-y-8 max-w-6xl">
+        <main className="flex-1 p-6 lg:p-10 space-y-8 max-w-6xl">
         {/* Top Greeting */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        <ScrollReveal>
+          <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold text-white">Studio Dashboard</h1>
             <p className="text-sm text-[#A1A1AA] mt-1">
@@ -39,14 +44,16 @@ export default function DashboardPage() {
           </div>
           <Link
             href="/projects/new"
-            className="inline-flex items-center gap-2 rounded-xl studio-gradient px-5 py-2.5 text-sm font-semibold text-white shadow-md hover:opacity-95 transition"
+            className="inline-flex items-center gap-2 rounded-xl studio-gradient px-5 py-2.5 text-sm font-semibold text-white shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
           >
             <Plus className="h-4 w-4" />
             Create New Video
           </Link>
-        </div>
+          </div>
+        </ScrollReveal>
 
         {/* Quick Create */}
+        <ScrollReveal delay={0.04}>
         <section aria-label="Quick Create">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-[#A1A1AA] mb-3">Quick Create</h2>
           <div className="grid gap-4 sm:grid-cols-3">
@@ -84,8 +91,10 @@ export default function DashboardPage() {
             </Link>
           </div>
         </section>
+        </ScrollReveal>
 
         {/* Recent Projects */}
+        <ScrollReveal delay={0.08}>
         <section aria-label="Recent Projects" className="space-y-4">
           <h2 className="text-lg font-semibold text-white">Continue Creating</h2>
 
@@ -100,14 +109,15 @@ export default function DashboardPage() {
             />
           ) : (
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {projects.map((project) => {
+              {projects.map((project, index) => {
                 const mins = Math.round(project.target_duration_seconds / 60);
                 const targetStep = project.current_step === "setup" ? "characters" : project.current_step;
                 return (
-                  <div
-                    key={project.id}
-                    className="flex flex-col justify-between rounded-2xl border border-[#26262F] bg-[#15151C] overflow-hidden hover:border-[#3B3B48] transition"
-                  >
+                  <ScrollReveal key={project.id} delay={index * 0.05} className="h-full">
+                    <TiltCard
+                      maxTilt={6}
+                      className="flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-[#26262F] bg-[#15151C] transition hover:border-[#3B3B48]"
+                    >
                     <div className="relative h-36 bg-gradient-to-br from-[#1E1B4B] via-[#15151C] to-[#0F172A] p-4 flex flex-col justify-between">
                       <div className="flex items-center justify-between">
                         <span className="rounded-full bg-black/50 px-2.5 py-0.5 text-[11px] font-medium capitalize text-white">
@@ -138,14 +148,17 @@ export default function DashboardPage() {
                         Continue
                       </Link>
                     </div>
-                  </div>
+                    </TiltCard>
+                  </ScrollReveal>
                 );
               })}
             </div>
           )}
         </section>
-      </main>
-    </div>
+        </ScrollReveal>
+        </main>
+      </div>
+    </MotionProvider>
   );
 }
 
