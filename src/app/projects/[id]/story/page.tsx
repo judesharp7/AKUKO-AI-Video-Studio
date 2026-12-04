@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { Sparkles, FileText, ArrowRight, History, Save } from "lucide-react";
 import { StudioStepbar } from "@/components/studio/StudioStepbar";
 import { ErrorBanner, LoadingActivity } from "@/components/studio/StateFeedback";
+import { MotionProvider } from "@/components/motion/MotionProvider";
+import { ScrollReveal } from "@/components/motion/ScrollReveal";
 import type { Project, ScriptRecord, StoryJSON, UserProfile } from "@/types/database";
 
 export default function StoryPage({ params }: { params: Promise<{ id: string }> }) {
@@ -100,15 +102,17 @@ export default function StoryPage({ params }: { params: Promise<{ id: string }> 
   const versions = scriptsData?.scripts ?? [];
 
   return (
-    <div className="min-h-screen bg-[#0B0B10]">
-      <StudioStepbar
-        projectId={id}
-        projectName={projectData?.project?.name ?? "Project"}
-        currentStep="story"
-        creditBalance={userData?.user?.credit_balance}
-      />
+    <MotionProvider>
+      <div className="min-h-screen bg-[#0B0B10]">
+        <StudioStepbar
+          projectId={id}
+          projectName={projectData?.project?.name ?? "Project"}
+          currentStep="story"
+          creditBalance={userData?.user?.credit_balance}
+        />
 
-      <main className="mx-auto max-w-6xl p-6 space-y-8">
+        <main className="mx-auto max-w-6xl p-6 space-y-8">
+        <ScrollReveal>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-white">Story &amp; Script Engine</h1>
@@ -126,11 +130,13 @@ export default function StoryPage({ params }: { params: Promise<{ id: string }> 
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>
+        </ScrollReveal>
 
         {error && <ErrorBanner message={error} />}
         {busyMsg && <LoadingActivity activity={busyMsg} />}
 
         {/* Idea Prompt */}
+        <ScrollReveal delay={0.04}>
         <form
           onSubmit={handleGenerateStory}
           className="rounded-2xl border border-[#26262F] bg-[#15151C] p-6 space-y-4"
@@ -157,7 +163,9 @@ export default function StoryPage({ params }: { params: Promise<{ id: string }> 
             </button>
           </div>
         </form>
+        </ScrollReveal>
 
+        <ScrollReveal delay={0.08}>
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Structured Story Outline */}
           <section className="rounded-2xl border border-[#26262F] bg-[#15151C] p-6 space-y-4">
@@ -235,8 +243,10 @@ export default function StoryPage({ params }: { params: Promise<{ id: string }> 
             />
           </section>
         </div>
+        </ScrollReveal>
       </main>
-    </div>
+      </div>
+    </MotionProvider>
   );
 }
 
