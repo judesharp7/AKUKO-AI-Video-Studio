@@ -1,65 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
-import { isDisposableEmail } from "@/lib/providers/moderation";
-import { appendLedger, readDb, writeDb } from "@/lib/db/store";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+
+const SignupSchema = z.object({
+  email: z.string().email(),
+  name: z.string().trim().max(100).optional(),
+  password: z.string().min(10),
+});
+
+const GENERIC_SIGNUP_RESPONSE = {
+  message: "If your details can be used to create an account, you’ll receive next steps by email.",
+};
 
 export async function POST(req: NextRequest) {
-  try {
-    const body = (await req.json()) as { email?: string; name?: string; password?: string };
-    const email = body.email?.trim().toLowerCase() ?? "";
-
-    if (!email || !email.includes("@")) {
-      return NextResponse.json(
-        { error: { code: "INVALID_EMAIL", userMessage: "Please enter a valid email address." } },
-        { status: 400 }
-      );
-    }
-
-    if (isDisposableEmail(email)) {
-      return NextResponse.json(
-        {
-          error: {
-            code: "DISPOSABLE_EMAIL_BLOCKED",
-            userMessage: "Disposable email addresses are not permitted. Please use a permanent email address.",
-          },
-        },
-        { status: 400 }
-      );
-    }
-
-    const db = readDb();
-    const existing = db.users.find((u) => u.email === email);
-    if (existing) {
-      return NextResponse.json({ user: existing, message: "Signed in to existing account." });
-    }
-
-    const now = new Date().toISOString();
-    const newUser = {
-      id: crypto.randomUUID(),
-      email,
-      name: body.name?.trim() || email.split("@")[0],
-      plan: "free" as const,
-      credit_balance: 0,
-      email_verified: false,
-      created_at: now,
-      updated_at: now,
-    };
-
-    db.users.push(newUser);
-    appendLedger(db, {
-      user_id: newUser.id,
-      delta: 50,
-      reason: "bonus",
-      description: "Free Tier Welcome Bonus",
-    });
-    writeDb(db);
-
-    return NextResponse.json({ user: newUser, verificationRequired: true }, { status: 201 });
-  } catch {
+  const parsed = SignupSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
     return NextResponse.json(
-      { error: { code: "SIGNUP_FAILED", userMessage: "Unable to create account right now." } },
-      { status: 500 }
+      { error: { code: "INVALID_SIGNUP", userMessage: "Enter a valid email and a password of at least 10 characters." } },
+      { status: 400 },
     );
   }
-}
 
+  try {
+    const supabase = await createClient();
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin;
+    await supabase.auth.signUp({
+      email: parsed.data.email.trim().toLowerCase(),
+      password: parsed.data.password,
+      options: {
+        emailRedirectTo: new URL("/auth/callback?next=/dashboard", appUrl).toString(),
+        data: { name: parsed.data.name?.trim() || undefined },
+      },
+    });
+  } catch {
+    // Keep signup responses independent of account existence and provider errors.
+  }
+
+  return NextResponse.json(GENERIC_SIGNUP_RESPONSE, { status: 202 });
+}

@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
 import crypto from "crypto";
 import type { EditDecisionList, TimelineClip } from "@/types/database";
-import { readDb, writeDb } from "@/lib/db/store";
+import { getOwnedProject, readDb, writeDb } from "@/lib/db/store";
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function GETHandler(_req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const db = readDb();
-  const project = db.projects.find((p) => p.id === id);
+  const project = getOwnedProject(db, authUser.id, id);
   if (!project) {
     return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Project not found." } }, { status: 404 });
   }
@@ -87,10 +88,13 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({ timeline: record });
 }
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const body = (await req.json()) as { edit_decision_list: EditDecisionList };
   const db = readDb();
+  if (!getOwnedProject(db, authUser.id, id)) {
+    return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Project not found." } }, { status: 404 });
+  }
 
   const existing = db.timelines.filter((t) => t.project_id === id);
   const nextVersion = existing.reduce((m, t) => Math.max(m, t.version), 0) + 1;
@@ -108,3 +112,5 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({ timeline: record }, { status: 201 });
 }
 
+export const GET = withAuthenticatedUser(GETHandler);
+export const POST = withAuthenticatedUser(POSTHandler);

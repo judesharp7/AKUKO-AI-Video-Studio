@@ -12,8 +12,10 @@ import {
   Film,
   Menu,
   X,
+  LogOut,
 } from "lucide-react";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -24,7 +26,24 @@ const NAV_ITEMS = [
 
 export function AppSidebar({ creditBalance = 250, plan = "creator" }: { creditBalance?: number; plan?: string }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+
+  async function signOut() {
+    setSignOutError(null);
+    try {
+      const response = await fetch("/api/auth/signout", { method: "POST" });
+      if (!response.ok) {
+        setSignOutError("Could not sign out. Please try again.");
+        return;
+      }
+      router.replace("/auth/signin");
+      router.refresh();
+    } catch {
+      setSignOutError("Could not sign out. Please try again.");
+    }
+  }
 
   const navContent = (
     <div className="flex h-full flex-col justify-between p-4">
@@ -70,18 +89,29 @@ export function AppSidebar({ creditBalance = 250, plan = "creator" }: { creditBa
         </nav>
       </div>
 
-      <div className="rounded-xl border border-[#26262F] bg-[#15151C] p-3.5 space-y-2">
-        <div className="flex items-center justify-between text-xs">
-          <span className="text-[#A1A1AA] capitalize">{plan} Plan</span>
-          <Link href="/settings" className="text-[#7C5CFF] hover:underline">
-            Top up
-          </Link>
+      <div className="space-y-3">
+        <div className="rounded-xl border border-[#26262F] bg-[#15151C] p-3.5 space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-[#A1A1AA] capitalize">{plan} Plan</span>
+            <Link href="/settings" className="text-[#7C5CFF] hover:underline">
+              Top up
+            </Link>
+          </div>
+          <div className="flex items-center gap-2">
+            <Coins className="h-4 w-4 text-[#F59E0B]" />
+            <span className="font-mono text-base font-semibold text-white">{creditBalance}</span>
+            <span className="text-xs text-[#A1A1AA]">credits</span>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Coins className="h-4 w-4 text-[#F59E0B]" />
-          <span className="font-mono text-base font-semibold text-white">{creditBalance}</span>
-          <span className="text-xs text-[#A1A1AA]">credits</span>
-        </div>
+        {signOutError && <p role="alert" className="text-xs text-red-400">{signOutError}</p>}
+        <button
+          type="button"
+          onClick={signOut}
+          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-[#A1A1AA] transition hover:bg-[#15151C] hover:text-white"
+        >
+          <LogOut className="h-4 w-4" />
+          Sign out
+        </button>
       </div>
     </div>
   );

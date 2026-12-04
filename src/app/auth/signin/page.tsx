@@ -8,31 +8,40 @@ import { ErrorBanner } from "@/components/studio/StateFeedback";
 
 export default function SignInPage() {
   const router = useRouter();
+  const [mode, setMode] = useState<"signin" | "signup" | "reset">("signin");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setMessage(null);
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/signup", {
+      const endpoint =
+        mode === "signup" ? "signup" : mode === "reset" ? "password-reset" : "signin";
+      const res = await fetch(`/api/auth/${endpoint}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, name, password }),
+        body: JSON.stringify(
+          mode === "signup" ? { email, name, password } : mode === "reset" ? { email } : { email, password },
+        ),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data?.error?.userMessage || "Could not sign in.");
-        setLoading(false);
-        return;
+        setError(data?.error?.userMessage || "Unable to continue. Please try again.");
+      } else if (mode !== "signin") {
+        setMessage(data.message);
+      } else {
+        router.push("/dashboard");
       }
-      router.push("/dashboard");
     } catch {
       setError("Network error. Please try again.");
+    } finally {
       setLoading(false);
     }
   }
@@ -45,38 +54,35 @@ export default function SignInPage() {
             <Film className="h-5 w-5 text-white" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-white">Welcome to AKUKO</h1>
+            <h1 className="text-xl font-bold text-white">
+              {mode === "signup" ? "Create your account" : mode === "reset" ? "Reset your password" : "Welcome to AKUKO"}
+            </h1>
             <p className="text-xs text-[#A1A1AA]">Sign in or create your studio account</p>
           </div>
         </div>
 
         {error && <ErrorBanner message={error} />}
-
-        <button
-          type="button"
-          onClick={() => router.push("/dashboard")}
-          className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#26262F] bg-[#0B0B10] px-4 py-3 text-sm font-medium text-white hover:border-[#7C5CFF] transition"
-        >
-          Continue with Google (Studio Demo)
-        </button>
-
-        <div className="relative flex items-center py-1">
-          <div className="flex-grow border-t border-[#26262F]" />
-          <span className="mx-3 text-xs text-[#A1A1AA]">or with email</span>
-          <div className="flex-grow border-t border-[#26262F]" />
-        </div>
+        {message && (
+          <div role="status" className="rounded-xl border border-[#26262F] bg-[#0B0B10] px-3 py-3 text-sm text-[#A1A1AA]">
+            {message}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-[#A1A1AA] mb-1.5">Full Name</label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Amara Okafor"
-              className="w-full rounded-xl border border-[#26262F] bg-[#0B0B10] px-3.5 py-2.5 text-sm text-white placeholder-[#A1A1AA]/50 focus:border-[#7C5CFF] focus:outline-none"
-            />
-          </div>
+          {mode === "signup" && (
+            <div>
+              <label className="block text-xs font-medium text-[#A1A1AA] mb-1.5">Full Name</label>
+              <input
+                type="text"
+                required
+                maxLength={100}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your name"
+                className="w-full rounded-xl border border-[#26262F] bg-[#0B0B10] px-3.5 py-2.5 text-sm text-white placeholder-[#A1A1AA]/50 focus:border-[#7C5CFF] focus:outline-none"
+              />
+            </div>
+          )}
           <div>
             <label className="block text-xs font-medium text-[#A1A1AA] mb-1.5">Email Address</label>
             <div className="relative">
@@ -91,33 +97,69 @@ export default function SignInPage() {
               />
             </div>
           </div>
-          <div>
+          {mode !== "reset" && <div>
             <label className="block text-xs font-medium text-[#A1A1AA] mb-1.5">Password</label>
             <input
               type="password"
               required
-              minLength={6}
+              minLength={mode === "signup" ? 10 : 1}
+              autoComplete={mode === "signup" ? "new-password" : "current-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
+              placeholder={mode === "signup" ? "At least 10 characters" : "Your password"}
               className="w-full rounded-xl border border-[#26262F] bg-[#0B0B10] px-3.5 py-2.5 text-sm text-white placeholder-[#A1A1AA]/50 focus:border-[#7C5CFF] focus:outline-none"
             />
-          </div>
+          </div>}
 
-          <div className="flex items-center gap-2 rounded-xl border border-[#26262F] bg-[#0B0B10] px-3 py-2 text-xs text-[#A1A1AA]">
+          {mode !== "reset" && <div className="flex items-center gap-2 rounded-xl border border-[#26262F] bg-[#0B0B10] px-3 py-2 text-xs text-[#A1A1AA]">
             <ShieldCheck className="h-4 w-4 text-[#22C55E]" />
-            Protected against disposable emails &amp; automated abuse
-          </div>
+            Secure email authentication powered by Supabase
+          </div>}
 
           <button
             type="submit"
             disabled={loading}
             className="flex w-full items-center justify-center gap-2 rounded-xl studio-gradient px-5 py-3 text-sm font-semibold text-white hover:opacity-95 transition disabled:opacity-50"
           >
-            {loading ? "Signing in..." : "Enter Studio"}
+            {loading
+              ? "Please wait..."
+              : mode === "signup"
+                ? "Create account"
+                : mode === "reset"
+                  ? "Send reset link"
+                  : "Sign in"}
             <ArrowRight className="h-4 w-4" />
           </button>
         </form>
+
+        {mode === "signin" && (
+          <button
+            type="button"
+            className="block w-full text-center text-xs text-[#A1A1AA] underline hover:text-white"
+            onClick={() => {
+              setMode("reset");
+              setError(null);
+              setMessage(null);
+            }}
+          >
+            Forgot password?
+          </button>
+        )}
+
+        <p className="text-center text-xs text-[#A1A1AA]">
+          {mode === "signup" ? "Already have an account?" : mode === "reset" ? "Remembered your password?" : "New to AKUKO?"}{" "}
+          <button
+            type="button"
+            className="underline hover:text-white"
+            onClick={() => {
+              setMode(mode === "signup" ? "signin" : mode === "reset" ? "signin" : "signup");
+              setError(null);
+              setMessage(null);
+            }}
+          >
+            {mode === "signup" ? "Sign in" : "Create account"}
+          </button>
+        </p>
 
         <p className="text-center text-xs text-[#A1A1AA]">
           <Link href="/" className="hover:text-white underline">
@@ -128,4 +170,3 @@ export default function SignInPage() {
     </div>
   );
 }
-

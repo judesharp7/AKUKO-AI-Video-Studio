@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { NextRequest } from "next/server";
 import { GET as downloadExport } from "@/app/api/projects/[id]/export/[exportId]/download/route";
+import { GET as getProject } from "@/app/api/projects/[id]/route";
 import fc from "fast-check";
 import {
   isDisposableEmail,
@@ -14,11 +16,29 @@ import { parseScriptToScenes, generateSubtitlesFromScenes } from "@/lib/workflow
 import { useTimelineStore } from "@/lib/stores/timeline-store";
 import { readDb } from "@/lib/db/store";
 
+vi.mock("@/lib/api/auth", () => ({
+  withAuthenticatedUser: (handler: (request: unknown, context: unknown, user: { id: string }) => Promise<Response>) =>
+    (request: unknown, context: unknown) => handler(request, context, { id: "studio-test-user" }),
+}));
+
 describe("AKUKO AI Video Studio — Core & Property Tests", () => {
   it("downloads exported MP4s as attachments through the app", async () => {
     const db = readDb();
     const originalExports = [...db.exports];
-    const project = db.projects[0];
+    const originalProjects = [...db.projects];
+    const project = {
+      id: "download-test-project",
+      user_id: "studio-test-user",
+      name: "Download test",
+      type: "story" as const,
+      aspect_ratio: "16:9" as const,
+      target_duration_seconds: 600,
+      status: "draft" as const,
+      current_step: "export" as const,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    db.projects.unshift(project);
     const exportId = "download-test-export";
     db.exports.unshift({
       id: exportId,
@@ -34,7 +54,7 @@ describe("AKUKO AI Video Studio — Core & Property Tests", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(new Uint8Array([1, 2, 3])));
 
     try {
-      const response = await downloadExport(new Request("http://localhost"), {
+      const response = await downloadExport(new NextRequest("http://localhost"), {
         params: Promise.resolve({ id: project.id, exportId }),
       });
 
@@ -45,6 +65,7 @@ describe("AKUKO AI Video Studio — Core & Property Tests", () => {
       expect(fetchMock).toHaveBeenCalledOnce();
     } finally {
       db.exports.splice(0, db.exports.length, ...originalExports);
+      db.projects.splice(0, db.projects.length, ...originalProjects);
       fetchMock.mockRestore();
     }
   });
@@ -52,7 +73,20 @@ describe("AKUKO AI Video Studio — Core & Property Tests", () => {
   it("rejects export download URLs outside the trusted demo host", async () => {
     const db = readDb();
     const originalExports = [...db.exports];
-    const project = db.projects[0];
+    const originalProjects = [...db.projects];
+    const project = {
+      id: "untrusted-download-project",
+      user_id: "studio-test-user",
+      name: "Download test",
+      type: "story" as const,
+      aspect_ratio: "16:9" as const,
+      target_duration_seconds: 600,
+      status: "draft" as const,
+      current_step: "export" as const,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    db.projects.unshift(project);
     const exportId = "untrusted-download-test";
     db.exports.unshift({
       id: exportId,
@@ -68,7 +102,7 @@ describe("AKUKO AI Video Studio — Core & Property Tests", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
 
     try {
-      const response = await downloadExport(new Request("http://localhost"), {
+      const response = await downloadExport(new NextRequest("http://localhost"), {
         params: Promise.resolve({ id: project.id, exportId }),
       });
 
@@ -76,7 +110,34 @@ describe("AKUKO AI Video Studio — Core & Property Tests", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {
       db.exports.splice(0, db.exports.length, ...originalExports);
+      db.projects.splice(0, db.projects.length, ...originalProjects);
       fetchMock.mockRestore();
+    }
+  });
+
+  it("returns not found for a project owned by another user", async () => {
+    const db = readDb();
+    const originalProjects = [...db.projects];
+    db.projects.unshift({
+      id: "foreign-project",
+      user_id: "someone-else",
+      name: "Private project",
+      type: "story",
+      aspect_ratio: "16:9",
+      target_duration_seconds: 600,
+      status: "draft",
+      current_step: "setup",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
+    try {
+      const response = await getProject(new NextRequest("http://localhost"), {
+        params: Promise.resolve({ id: "foreign-project" }),
+      });
+      expect(response.status).toBe(404);
+    } finally {
+      db.projects.splice(0, db.projects.length, ...originalProjects);
     }
   });
 

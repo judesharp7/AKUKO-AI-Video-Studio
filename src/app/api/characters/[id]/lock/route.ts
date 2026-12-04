@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readDb, writeDb } from "@/lib/db/store";
+import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
+import { getOwnedCharacter, readDb, writeDb } from "@/lib/db/store";
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as { locked?: boolean };
   const db = readDb();
-  const char = db.characters.find((c) => c.id === id);
+  const char = getOwnedCharacter(db, authUser.id, id);
   if (!char) {
     return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Character not found." } }, { status: 404 });
   }
@@ -24,3 +25,4 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({ character: char });
 }
 
+export const POST = withAuthenticatedUser(POSTHandler);

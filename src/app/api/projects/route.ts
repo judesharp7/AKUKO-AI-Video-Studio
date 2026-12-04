@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
 import crypto from "crypto";
 import { z } from "zod";
 import { getActiveUser, readDb, writeDb } from "@/lib/db/store";
@@ -10,9 +11,9 @@ const CreateProjectSchema = z.object({
   target_duration_seconds: z.number().min(60).max(7200).default(1800),
 });
 
-export async function GET() {
+async function GETHandler(request: NextRequest, context: { params: Promise<Record<string, never>> }, authUser: AuthenticatedUser) {
   const db = readDb();
-  const user = getActiveUser(db);
+  const user = getActiveUser(db, authUser.id);
   const projects = db.projects
     .filter((p) => p.user_id === user.id)
     .map((p) => ({
@@ -22,7 +23,7 @@ export async function GET() {
   return NextResponse.json({ projects });
 }
 
-export async function POST(req: NextRequest) {
+async function POSTHandler(req: NextRequest, context: { params: Promise<Record<string, never>> }, authUser: AuthenticatedUser) {
   try {
     const json = await req.json();
     const parsed = CreateProjectSchema.safeParse(json);
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest) {
     }
 
     const db = readDb();
-    const user = getActiveUser(db);
+    const user = getActiveUser(db, authUser.id);
     const now = new Date().toISOString();
 
     const project = {
@@ -68,3 +69,5 @@ export async function POST(req: NextRequest) {
   }
 }
 
+export const GET = withAuthenticatedUser(GETHandler);
+export const POST = withAuthenticatedUser(POSTHandler);

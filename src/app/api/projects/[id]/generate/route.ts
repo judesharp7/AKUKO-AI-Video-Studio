@@ -1,16 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getActiveUser, readDb, writeDb } from "@/lib/db/store";
+import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
+import { getActiveUser, getOwnedProject, readDb, writeDb } from "@/lib/db/store";
 import { runSceneGeneration } from "@/lib/workflow/pipeline";
 
-export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(_req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const db = readDb();
-  const project = db.projects.find((p) => p.id === id);
+  const project = getOwnedProject(db, authUser.id, id);
   if (!project) {
     return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Project not found." } }, { status: 404 });
   }
 
-  const user = getActiveUser(db);
+  const user = getActiveUser(db, authUser.id);
   const scenes = db.scenes.filter((s) => s.project_id === id).sort((a, b) => a.position - b.position);
 
   for (let i = 0; i < scenes.length; i++) {
@@ -27,3 +28,4 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   return NextResponse.json({ scenes, creditBalance: user.credit_balance });
 }
 
+export const POST = withAuthenticatedUser(POSTHandler);

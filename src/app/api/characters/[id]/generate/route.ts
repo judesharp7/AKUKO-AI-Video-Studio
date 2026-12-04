@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
 import crypto from "crypto";
 import { imageProvider } from "@/lib/providers";
 import { readDb, writeDb } from "@/lib/db/store";
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as { count?: number; regenerateIndex?: number };
   const db = readDb();
-  const idx = db.characters.findIndex((c) => c.id === id);
+  const idx = db.characters.findIndex((c) => c.id === id && c.user_id === authUser.id);
   if (idx === -1) {
     return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Character not found." } }, { status: 404 });
   }
@@ -39,3 +40,4 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({ character: char });
 }
 
+export const POST = withAuthenticatedUser(POSTHandler);

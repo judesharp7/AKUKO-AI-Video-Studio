@@ -1,15 +1,13 @@
-import { NextResponse } from "next/server";
-import { readDb } from "@/lib/db/store";
+import { NextRequest, NextResponse } from "next/server";
+import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
+import { getOwnedExport, getOwnedProject, readDb } from "@/lib/db/store";
 
 const VIDEO_HOST = "commondatastorage.googleapis.com";
 
-export async function GET(
-  _req: Request,
-  { params }: { params: Promise<{ id: string; exportId: string }> },
-) {
+async function GETHandler(_req: NextRequest, { params }: { params: Promise<{ id: string; exportId: string }> }, authUser: AuthenticatedUser) {
   const { id, exportId } = await params;
   const db = readDb();
-  const exportRecord = db.exports.find((item) => item.id === exportId && item.project_id === id);
+  const exportRecord = getOwnedExport(db, authUser.id, id, exportId);
   if (!exportRecord?.download_url) {
     return NextResponse.json(
       { error: { code: "NOT_FOUND", userMessage: "Video export not found." } },
@@ -51,7 +49,7 @@ export async function GET(
     );
   }
 
-  const project = db.projects.find((item) => item.id === id);
+  const project = getOwnedProject(db, authUser.id, id);
   const filename = encodeURIComponent(`${project?.name || "akuko-video"}.mp4`).replace(
     /['()*]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
@@ -66,3 +64,5 @@ export async function GET(
     },
   });
 }
+
+export const GET = withAuthenticatedUser(GETHandler);

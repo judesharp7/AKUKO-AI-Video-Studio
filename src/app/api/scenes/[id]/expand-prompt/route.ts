@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
 import { moderatePrompt } from "@/lib/providers";
-import { readDb, writeDb } from "@/lib/db/store";
+import { getOwnedScene, readDb, writeDb } from "@/lib/db/store";
 import { expandScenePrompt } from "@/lib/workflow/pipeline";
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as { text?: string };
   const db = readDb();
-  const scene = db.scenes.find((s) => s.id === id);
+  const scene = getOwnedScene(db, authUser.id, id);
   if (!scene) {
     return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Scene not found." } }, { status: 404 });
   }
@@ -29,3 +30,4 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({ original: scene.visual_prompt, ai_prompt: expanded, scene });
 }
 
+export const POST = withAuthenticatedUser(POSTHandler);

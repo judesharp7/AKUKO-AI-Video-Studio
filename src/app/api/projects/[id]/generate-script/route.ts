@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
 import crypto from "crypto";
-import { readDb, writeDb } from "@/lib/db/store";
+import { getOwnedProject, readDb, writeDb } from "@/lib/db/store";
 import { parseScriptToScenes } from "@/lib/workflow/pipeline";
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as { parseScenes?: boolean };
   const db = readDb();
-  const project = db.projects.find((p) => p.id === id);
+  const project = getOwnedProject(db, authUser.id, id);
   if (!project) {
     return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Project not found." } }, { status: 404 });
   }
@@ -58,3 +59,4 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({ script: scriptRecord, scenes: createdScenes });
 }
 
+export const POST = withAuthenticatedUser(POSTHandler);

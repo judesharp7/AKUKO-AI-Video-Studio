@@ -1,25 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
 import crypto from "crypto";
 import type { ExportResolution } from "@/types/database";
-import { getActiveUser, readDb, writeDb } from "@/lib/db/store";
+import { getActiveUser, getOwnedProject, readDb, writeDb } from "@/lib/db/store";
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function GETHandler(_req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const db = readDb();
+  if (!getOwnedProject(db, authUser.id, id)) {
+    return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Project not found." } }, { status: 404 });
+  }
   const exportsList = db.exports.filter((e) => e.project_id === id);
   return NextResponse.json({ exports: exportsList });
 }
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as { resolution?: ExportResolution };
   const db = readDb();
-  const project = db.projects.find((p) => p.id === id);
+  const project = getOwnedProject(db, authUser.id, id);
   if (!project) {
     return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Project not found." } }, { status: 404 });
   }
 
-  const user = getActiveUser(db);
+  const user = getActiveUser(db, authUser.id);
   const isFree = user.plan === "free";
   const resolution: ExportResolution = isFree ? "720p" : body.resolution ?? "1080p";
   const latestTimeline = db.timelines.filter((t) => t.project_id === id).sort((a, b) => b.version - a.version)[0];
@@ -49,3 +53,5 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({ export: exportRecord }, { status: 201 });
 }
 
+export const GET = withAuthenticatedUser(GETHandler);
+export const POST = withAuthenticatedUser(POSTHandler);

@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
 import { modelRegistry } from "@/lib/providers";
-import { readDb, writeDb } from "@/lib/db/store";
+import { getOwnedScene, readDb, writeDb } from "@/lib/db/store";
 
-export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function PATCHHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const body = await req.json();
   const db = readDb();
-  const idx = db.scenes.findIndex((s) => s.id === id);
+  const idx = db.scenes.findIndex((s) => s.id === id && getOwnedScene(db, authUser.id, s.id));
   if (idx === -1) {
     return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Scene not found." } }, { status: 404 });
   }
@@ -18,21 +19,34 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
   }
 
+  if (
+    Array.isArray(body.character_ids) &&
+    body.character_ids.some((characterId: string) => !db.characters.some((character) => character.id === characterId && character.user_id === authUser.id))
+  ) {
+    return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Character not found." } }, { status: 404 });
+  }
+
   db.scenes[idx] = {
     ...db.scenes[idx],
     ...body,
     id,
+    project_id: db.scenes[idx].project_id,
     updated_at: new Date().toISOString(),
   };
   writeDb(db);
   return NextResponse.json({ scene: db.scenes[idx] });
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function DELETEHandler(_req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const db = readDb();
+  if (!getOwnedScene(db, authUser.id, id)) {
+    return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Scene not found." } }, { status: 404 });
+  }
   db.scenes = db.scenes.filter((s) => s.id !== id);
   writeDb(db);
   return NextResponse.json({ deleted: true });
 }
 
+export const PATCH = withAuthenticatedUser(PATCHHandler);
+export const DELETE = withAuthenticatedUser(DELETEHandler);

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
 import crypto from "crypto";
 import { z } from "zod";
 import { getActiveUser, readDb, writeDb } from "@/lib/db/store";
@@ -21,14 +22,14 @@ const CreateCharacterSchema = z.object({
     .optional(),
 });
 
-export async function GET() {
+async function GETHandler(request: NextRequest, context: { params: Promise<Record<string, never>> }, authUser: AuthenticatedUser) {
   const db = readDb();
-  const user = getActiveUser(db);
+  const user = getActiveUser(db, authUser.id);
   const characters = db.characters.filter((c) => c.user_id === user.id);
   return NextResponse.json({ characters });
 }
 
-export async function POST(req: NextRequest) {
+async function POSTHandler(req: NextRequest, context: { params: Promise<Record<string, never>> }, authUser: AuthenticatedUser) {
   try {
     const json = await req.json();
     const parsed = CreateCharacterSchema.safeParse(json);
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
     }
 
     const db = readDb();
-    const user = getActiveUser(db);
+    const user = getActiveUser(db, authUser.id);
     const now = new Date().toISOString();
 
     const character = {
@@ -80,3 +81,5 @@ export async function POST(req: NextRequest) {
   }
 }
 
+export const GET = withAuthenticatedUser(GETHandler);
+export const POST = withAuthenticatedUser(POSTHandler);

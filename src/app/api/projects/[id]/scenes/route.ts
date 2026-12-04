@@ -1,21 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
 import crypto from "crypto";
 import { modelRegistry } from "@/lib/providers";
-import { readDb, writeDb } from "@/lib/db/store";
+import { getOwnedProject, readDb, writeDb } from "@/lib/db/store";
 import { parseScriptToScenes } from "@/lib/workflow/pipeline";
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function GETHandler(_req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const db = readDb();
+  if (!getOwnedProject(db, authUser.id, id)) {
+    return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Project not found." } }, { status: 404 });
+  }
   const scenes = db.scenes.filter((s) => s.project_id === id).sort((a, b) => a.position - b.position);
   return NextResponse.json({ scenes });
 }
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const body = await req.json();
   const db = readDb();
-  const project = db.projects.find((p) => p.id === id);
+  const project = getOwnedProject(db, authUser.id, id);
   if (!project) {
     return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Project not found." } }, { status: 404 });
   }
@@ -25,6 +29,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     db.scenes = [...db.scenes.filter((s) => s.project_id !== id), ...newScenes];
     writeDb(db);
     return NextResponse.json({ scenes: newScenes }, { status: 201 });
+  }
+
+  if (
+    Array.isArray(body.character_ids) &&
+    body.character_ids.some((characterId: string) => !db.characters.some((character) => character.id === characterId && character.user_id === authUser.id))
+  ) {
+    return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Character not found." } }, { status: 404 });
   }
 
   const duration = Number(body.duration_seconds ?? 10);
@@ -60,3 +71,5 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({ scene }, { status: 201 });
 }
 
+export const GET = withAuthenticatedUser(GETHandler);
+export const POST = withAuthenticatedUser(POSTHandler);

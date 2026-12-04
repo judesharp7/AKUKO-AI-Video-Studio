@@ -1,17 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
 import crypto from "crypto";
 import type { SubtitleCue, SubtitlePreset } from "@/types/database";
-import { readDb, writeDb } from "@/lib/db/store";
+import { getOwnedProject, readDb, writeDb } from "@/lib/db/store";
 import { generateSubtitlesFromScenes } from "@/lib/workflow/pipeline";
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function GETHandler(_req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const db = readDb();
+  if (!getOwnedProject(db, authUser.id, id)) {
+    return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Project not found." } }, { status: 404 });
+  }
   const sub = db.subtitles.find((s) => s.project_id === id) ?? null;
   return NextResponse.json({ subtitle: sub });
 }
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as {
     style_preset?: SubtitlePreset;
@@ -19,6 +23,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     autoGenerate?: boolean;
   };
   const db = readDb();
+  if (!getOwnedProject(db, authUser.id, id)) {
+    return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Project not found." } }, { status: 404 });
+  }
 
   const scenes = db.scenes.filter((s) => s.project_id === id).sort((a, b) => a.position - b.position);
   const cues = body.cues ?? generateSubtitlesFromScenes(scenes);
@@ -41,3 +48,5 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({ subtitle: record });
 }
 
+export const GET = withAuthenticatedUser(GETHandler);
+export const POST = withAuthenticatedUser(POSTHandler);
