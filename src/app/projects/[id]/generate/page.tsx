@@ -6,6 +6,8 @@ import Link from "next/link";
 import { ArrowRight, CheckCircle2, Clock, AlertTriangle, Play, Sparkles, Coins, Loader2 } from "lucide-react";
 import { StudioStepbar } from "@/components/studio/StudioStepbar";
 import { ErrorBanner, LoadingActivity } from "@/components/studio/StateFeedback";
+import { MotionProvider } from "@/components/motion/MotionProvider";
+import { ScrollReveal } from "@/components/motion/ScrollReveal";
 import { estimateProjectCredits } from "@/lib/credits/ledger";
 import type { Project, Scene, UserProfile } from "@/types/database";
 
@@ -67,6 +69,8 @@ export default function GeneratePage({ params }: { params: Promise<{ id: string 
     .filter((s) => s.status === "complete" || s.status === "approved")
     .reduce((sum, s) => sum + s.duration_seconds, 0);
   const totalSeconds = scenes.reduce((sum, s) => sum + s.duration_seconds, 0);
+  const sceneProgress = scenes.length ? completedCount / scenes.length : 0;
+  const durationProgress = totalSeconds ? completedSeconds / totalSeconds : 0;
 
   const estimate = estimateProjectCredits(
     scenes.filter((s) => s.status !== "complete"),
@@ -109,16 +113,18 @@ export default function GeneratePage({ params }: { params: Promise<{ id: string 
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0B10]">
-      <StudioStepbar
-        projectId={id}
-        projectName={projectData?.project?.name ?? "Project"}
-        currentStep="generate"
-        creditBalance={userData?.user?.credit_balance}
-      />
+    <MotionProvider>
+      <div className="min-h-screen bg-[#0B0B10]">
+        <StudioStepbar
+          projectId={id}
+          projectName={projectData?.project?.name ?? "Project"}
+          currentStep="generate"
+          creditBalance={userData?.user?.credit_balance}
+        />
 
-      <main className="mx-auto max-w-[1440px] p-4 sm:p-6 space-y-4">
+        <main className="mx-auto max-w-[1440px] p-4 sm:p-6 space-y-4">
         {/* Progress Header */}
+        <ScrollReveal>
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#26262F] bg-[#15151C] p-4">
           <div className="space-y-1">
             <h1 className="text-lg font-bold text-white">Scene Generation Queue</h1>
@@ -129,6 +135,46 @@ export default function GeneratePage({ params }: { params: Promise<{ id: string 
               </span>{" "}
               of {Math.floor(totalSeconds / 60)}:{String(Math.floor(totalSeconds % 60)).padStart(2, "0")} generated
             </p>
+            <div className="grid gap-2 pt-2 sm:grid-cols-2 sm:gap-4">
+              <div>
+              <div className="mb-1 flex justify-between text-[11px] text-[#A1A1AA]">
+                <span>Scenes ready</span>
+                <span className="font-mono text-white">{Math.round(sceneProgress * 100)}%</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Scenes ready"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(sceneProgress * 100)}
+                className="h-1.5 overflow-hidden rounded-full bg-[#26262F]"
+              >
+                <div
+                  className="h-full origin-left rounded-full bg-gradient-to-r from-violet-500 to-blue-500 transition-transform duration-300"
+                  style={{ transform: `scaleX(${sceneProgress})` }}
+                />
+              </div>
+              </div>
+              <div>
+              <div className="mb-1 flex justify-between text-[11px] text-[#A1A1AA]">
+                <span>Video duration ready</span>
+                <span className="font-mono text-white">{Math.round(durationProgress * 100)}%</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Video duration ready"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(durationProgress * 100)}
+                className="h-1.5 overflow-hidden rounded-full bg-[#26262F]"
+              >
+                <div
+                  className="h-full origin-left rounded-full bg-gradient-to-r from-cyan-500 to-blue-500 transition-transform duration-300"
+                  style={{ transform: `scaleX(${durationProgress})` }}
+                />
+              </div>
+              </div>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -157,35 +203,38 @@ export default function GeneratePage({ params }: { params: Promise<{ id: string 
             </Link>
           </div>
         </div>
+        </ScrollReveal>
 
         {error && <ErrorBanner message={error} />}
         {generatingMsg && <LoadingActivity activity={generatingMsg} />}
 
         {/* 3-Panel Layout: Scene List (Left) | Preview (Center) | Settings (Right) */}
+        <ScrollReveal delay={0.05}>
         <div className="grid gap-4 lg:grid-cols-12">
           {/* Left: Scene List */}
           <aside className="lg:col-span-3 rounded-2xl border border-[#26262F] bg-[#15151C] p-3 space-y-2 max-h-[620px] overflow-y-auto">
             {scenes.map((scene, idx) => (
-              <button
-                key={scene.id}
-                type="button"
-                onClick={() => setSelectedSceneId(scene.id)}
-                className={`w-full text-left rounded-xl border p-3 transition ${
-                  activeScene?.id === scene.id
-                    ? "border-[#7C5CFF] bg-[#1F1F29]"
-                    : "border-[#26262F] bg-[#0B0B10] hover:border-[#3B3B48]"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="font-mono text-[11px] text-[#A1A1AA]">
-                    Scene {String(idx + 1).padStart(2, "0")} • {scene.duration_seconds}s
-                  </span>
-                  <StatusBadge status={scene.status} />
-                </div>
-                <p className="text-xs font-medium text-white truncate">
-                  {scene.location_name || "Studio Location"}
-                </p>
-              </button>
+              <ScrollReveal key={scene.id} delay={idx * 0.025}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSceneId(scene.id)}
+                  className={`w-full text-left rounded-xl border p-3 transition ${
+                    activeScene?.id === scene.id
+                      ? "border-[#7C5CFF] bg-[#1F1F29]"
+                      : "border-[#26262F] bg-[#0B0B10] hover:border-[#3B3B48]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="font-mono text-[11px] text-[#A1A1AA]">
+                      Scene {String(idx + 1).padStart(2, "0")} • {scene.duration_seconds}s
+                    </span>
+                    <StatusBadge status={scene.status} />
+                  </div>
+                  <p className="text-xs font-medium text-white truncate">
+                    {scene.location_name || "Studio Location"}
+                  </p>
+                </button>
+              </ScrollReveal>
             ))}
           </aside>
 
@@ -269,8 +318,10 @@ export default function GeneratePage({ params }: { params: Promise<{ id: string 
             ) : null}
           </aside>
         </div>
+        </ScrollReveal>
       </main>
-    </div>
+      </div>
+    </MotionProvider>
   );
 }
 
