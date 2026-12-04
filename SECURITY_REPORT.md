@@ -3,13 +3,15 @@
 ## Scope and status
 
 This report covers the selected critical/high findings: Supabase authentication,
-per-user API ownership, client-controlled credit changes, payment/provider
-webhooks, and the FFmpeg worker boundary. The pre-fix inventory is in
-`SECURITY_AUDIT.md`.
+per-user API ownership, private storage, Postgres persistence and RLS,
+client-controlled credit changes, payment/provider webhooks, and the FFmpeg
+worker boundary. The pre-fix inventory is in `SECURITY_AUDIT.md`.
 
-The code changes are committed locally. They have not been pushed or deployed.
-This is not a production security certification: Supabase, Vercel, provider,
-and Google Cloud settings still require manual configuration and verification.
+Application code and migrations have been updated locally. They have not been
+pushed or deployed, and the migrations have not been applied to a live Supabase
+project. This is not a production security certification: Supabase, Vercel,
+provider, and Google Cloud settings still require manual configuration and
+verification.
 
 ## What was found and fixed
 
@@ -35,22 +37,35 @@ and Google Cloud settings still require manual configuration and verification.
   and raw body, validated event fields, a unique event ID, and a matching
   provider job. Output URLs must be HTTPS.
 - **Worker:** `/render` fails closed without a 32-character minimum backend
-  Bearer secret, uses constant-time comparison, and bounds/validates its request
-  body. Deployment guidance disables unauthenticated Cloud Run access.
+  Bearer secret, uses constant-time comparison, bounds/validates its request
+  body, and asks the backend to verify the project and every input asset belongs
+  to the job user before accepting the render.
+- **Storage:** `akuko-assets` is private in the base migration and an upgrade
+  migration removes public reads and installs owner-only object policies.
+  Supabase upload URLs are issued only after API authentication and no public
+  object URL is returned. The unsupported R2 upload path now fails closed.
+- **Postgres persistence:** authenticated APIs no longer read/write the local
+  JSON file. Their current data model is stored in a per-user Postgres JSONB
+  row, with owner-keyed RLS, service-only writes, ownership validation, and
+  optimistic revision checks. Webhook deduplication and provider-job updates
+  are persisted in Postgres.
+- **RLS:** a hardening migration forces RLS and replaces broad policies with
+  explicit owner policies for each operation. Credit, profile, job-run, and
+  provider-call writes are denied to ordinary users. `supabase/tests/security_rls.sql`
+  checks RLS coverage and the private bucket.
 
 ## What remains / release blockers
 
-1. **Storage is still public.** `supabase/migrations/0002_supabase_storage.sql`
-   configures `akuko-assets` as public and grants public SELECT. Do not put
-   private customer media in this bucket until it is made private and
-   owner-scoped read/signed-download policies are applied.
-2. **The API data store is still a local JSON file.** Ownership is checked in
-   application handlers, but `.akuko-data/studio-db.json` is not a durable,
-   transactional multi-instance production database. Move application data to
-   Supabase Postgres and validate/force RLS before production use.
-3. **RLS is not fully hardened.** Existing policies do not cover every
-   operation with explicit checks; RLS is not forced on every table. Apply a
-   reviewed migration with complete owner/admin policies before production.
+1. **The new migrations are not deployed or executed against a live project.**
+   Run them in order and execute `supabase/tests/security_rls.sql`; do not
+   assume the bucket is private until the dashboard/database confirms it.
+2. **State is persisted as per-user JSONB, not yet normalized into the existing
+   relational application tables.** RLS and the API owner boundary are applied
+   to the whole state row; a normalized-table migration remains a future
+   architecture improvement.
+3. **Existing local JSON data is not automatically imported.** If any data in
+   `.akuko-data/studio-db.json` must be preserved, export and migrate it before
+   deployment. New requests fail rather than falling back to local memory/files.
 4. **Payment credits are intentionally disabled for webhook success events**
    until server-created payment intents and provider transaction reconciliation
    exist. Payment UI/checkout must not claim credits were applied.
@@ -68,9 +83,9 @@ and Google Cloud settings still require manual configuration and verification.
    code. Owner-only `app_metadata`, MFA/AAL2 enforcement, admin RLS, audit log,
    and manual owner-promotion procedure remain to be built before adding admin
    capabilities.
-9. **The worker is currently a stub.** Its render endpoint only checks FFmpeg
-   availability; it does not render jobs or inspect input-file ownership.
-   Cloud Run IAM/OIDC invocation for a Vercel backend caller is not configured.
+9. **The worker is still a render stub.** It verifies ownership before
+   acceptance but does not yet render or fetch the authorized media. Cloud Run
+   IAM/OIDC invocation for a Vercel backend caller is not configured.
 10. **Secret history scanning was not completed.** No live secret value was
     intentionally added, and the edited environment example contains only
     empty/placeholders. Run Gitleaks over the full Git history and rotate any
@@ -81,16 +96,32 @@ and Google Cloud settings still require manual configuration and verification.
 
 ## Tests and verification
 
-- `npm test` — 20 tests passed, including auth-required, foreign project/export
-  404, webhook signature/deduplication, and existing studio tests.
+- `npm test` — 25 tests passed, including auth-required, foreign project/export
+  404, Postgres owner scoping, worker input authorization, webhook
+  signature/deduplication, and existing studio tests.
 - `npm run type-check` — passed after the production build completed.
 - `npm run lint` — passed with only existing unused-parameter warnings in
   `src/lib/providers/demo-provider.ts`.
 - `npm run build` — passed.
-- `worker` `npm test` — 2 worker authorization tests passed.
+- `worker` `npm test` — 4 worker authorization/input ownership tests passed.
+- `npm ci` — passed after generating the missing `package-lock.json`; the
+  existing GitHub Actions run had failed at `setup-node` because the lockfile
+  was absent. Its lint/test/build steps were therefore skipped; the fix has
+  been committed locally but not pushed, so the remote workflow has not yet
+  rerun.
+- Updated Next.js to 16.5.0, Zod to 4.6.7, and Vitest to 4.1.12, plus
+  vulnerable transitive dependencies. `npm audit` and `npm audit --omit=dev`
+  now both report zero vulnerabilities. The upgraded app passed its build,
+  type-check, tests, and lint (with the same two pre-existing warnings).
+- `supabase/tests/security_rls.sql` — added; not run because no local Postgres or
+  Supabase CLI is available in this environment.
 - No live Supabase login/reset, payment provider, Cloud Run IAM, or 500 MB+
   upload/download test was possible with the credentials and services available
   in this workspace.
+- Deployment inspection found no production environment variables configured
+  in the linked Vercel project. No new deployment was attempted; deploying
+  before configuring variables and applying/verifying migrations would leave
+  the application unable to use its database and could disrupt production.
 
 ## Manual steps before production
 
@@ -103,12 +134,11 @@ and Google Cloud settings still require manual configuration and verification.
    (HaveIBeenPwned). Set strict Auth rate limits for sign-in, signup, and reset.
 3. Verify access-token expiry is short (the checked-in local config uses one
    hour) and refresh-token rotation/reuse protection is enabled.
-4. Apply the database migrations to the intended project. Before storing
-   customer files, make `akuko-assets` private, remove public SELECT, and add
-   owner-only storage policies matching the object-key convention.
-5. Before production data is used, migrate the JSON-store-backed APIs to
-   Postgres and apply/verify RLS on every public table. The current policy set
-   is insufficient for this release.
+4. Apply migrations `0001` through `0005` to the intended project, then run
+   `supabase/tests/security_rls.sql`. Confirm `akuko-assets` is private and
+   owner-only storage policies are present before storing customer files.
+5. If any existing local JSON-store data is valuable, migrate it before
+   switching production traffic; no automatic import is included.
 6. Do not enable customer payment crediting until a server-created payment
    intent/transaction table and reconciliation path are implemented and tested.
 
@@ -128,6 +158,8 @@ and Google Cloud settings still require manual configuration and verification.
 4. Apply Vercel Firewall or another shared rate-limit service for auth and
    expensive generation/export routes; local in-memory limits would not be
    sufficient on serverless instances.
+5. Set server-only `SUPABASE_SERVICE_ROLE_KEY` and `WORKER_SHARED_SECRET`.
+   Never expose either through a `NEXT_PUBLIC_` variable.
 
 ### Google Cloud / Cloud Run
 
@@ -136,12 +168,14 @@ and Google Cloud settings still require manual configuration and verification.
    Secret Manager Secret Accessor for that secret.
 2. Deploy with `--no-allow-unauthenticated` and map the secret to
    `WORKER_SHARED_SECRET` as shown in `DEPLOYMENT_PLAN.md`.
-3. Grant invocation only to the backend service identity. Configure the
+3. Set `WORKER_BACKEND_URL` to the Vercel API origin. The worker does not need
+   the Supabase service-role key.
+4. Grant invocation only to the backend service identity. Configure the
    backend caller to obtain an OIDC identity token; the worker's Bearer shared
    secret is an additional application check, not a substitute for Cloud Run
    IAM.
-4. Do not connect real render jobs until the worker authenticates each job and
-   verifies ownership of every input object.
+5. Do not connect real render jobs until the worker renders the authorized
+   inputs and the end-to-end job path is tested.
 
 ## Commits
 
@@ -151,4 +185,5 @@ and Google Cloud settings still require manual configuration and verification.
 - `b817c8a` — webhook correlation tests
 - `876f96e` — FFmpeg worker authentication
 
-These commits are local and have not been pushed.
+Follow-up storage, RLS, persistence, and worker-ownership changes are local and
+not yet committed or deployed.
