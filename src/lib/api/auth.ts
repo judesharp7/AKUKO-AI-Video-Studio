@@ -1,7 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
-import { ensureUserProfile, readDb, writeDb } from "@/lib/db/store";
+import {
+  ensureUserProfile,
+  readDb,
+  StudioStoreError,
+  withUserStudioDatabase,
+  writeDb,
+} from "@/lib/db/store";
 
 export type AuthenticatedUser = User;
 
@@ -23,8 +29,28 @@ export function withAuthenticatedUser<Context>(
       );
     }
 
-    const db = readDb();
-    if (ensureUserProfile(db, user)) writeDb(db);
-    return handler(request, context, user);
+    try {
+      return await withUserStudioDatabase(user.id, async () => {
+        const db = readDb();
+        if (ensureUserProfile(db, user)) writeDb(db);
+        return handler(request, context, user);
+      });
+    } catch (error) {
+      if (!(error instanceof StudioStoreError)) throw error;
+      return NextResponse.json(
+        {
+          error: {
+            code: error.status === 409 ? "DATA_CONFLICT" : "DATA_STORE_UNAVAILABLE",
+            userMessage:
+              error.status === 404
+                ? "The requested record was not found."
+                : error.status === 409
+                  ? error.message
+                  : "Your data could not be saved right now.",
+          },
+        },
+        { status: error.status },
+      );
+    }
   };
 }

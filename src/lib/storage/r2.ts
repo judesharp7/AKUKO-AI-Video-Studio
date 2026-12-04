@@ -1,10 +1,12 @@
+import "server-only";
 import crypto from "crypto";
+import { createClient } from "@supabase/supabase-js";
 
 export interface SignedUrlResult {
   uploadUrl: string;
-  publicUrl: string;
   storageKey: string;
   expiresInSeconds: number;
+  provider: "supabase";
 }
 
 export function isR2Configured(): boolean {
@@ -16,28 +18,48 @@ export function isR2Configured(): boolean {
   );
 }
 
-export function createSignedUploadUrl(userId: string, filename: string, contentType: string): SignedUrlResult {
+export function isSupabaseStorageConfigured(): boolean {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.SUPABASE_SERVICE_ROLE_KEY
+  );
+}
+
+export async function createSignedUploadUrl(
+  userId: string,
+  assetId: string,
+  filename: string
+): Promise<SignedUrlResult> {
+  if (isR2Configured()) {
+    throw new Error("R2 uploads are disabled until SigV4 signing is configured.");
+  }
+  if (!isSupabaseStorageConfigured()) {
+    throw new Error("Supabase Storage is not configured.");
+  }
+
   const cleanName = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
-  const storageKey = `users/${userId}/${Date.now()}-${crypto.randomBytes(4).toString("hex")}-${cleanName}`;
+  const storageKey = `${userId}/${assetId}/${Date.now()}-${crypto.randomBytes(4).toString("hex")}-${cleanName}`;
   const expiresInSeconds = 900; // 15 minutes
 
-  if (isR2Configured()) {
-    const endpoint = process.env.R2_ENDPOINT!.replace(/\/$/, "");
-    const bucket = process.env.R2_BUCKET_NAME!;
-    const publicUrl = `${endpoint}/${bucket}/${storageKey}`;
-    return {
-      uploadUrl: `${publicUrl}?X-Amz-Expires=${expiresInSeconds}&content-type=${encodeURIComponent(contentType)}`,
-      publicUrl,
-      storageKey,
-      expiresInSeconds,
-    };
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { persistSession: false } }
+  );
+  const bucket = process.env.SUPABASE_STORAGE_BUCKET || "akuko-assets";
+  const { data, error } = await supabase.storage
+    .from(bucket)
+    .createSignedUploadUrl(storageKey);
+
+  if (error) {
+    throw new Error(`Unable to create Supabase Storage upload URL: ${error.message}`);
   }
 
   return {
-    uploadUrl: `/api/assets/upload-url?key=${encodeURIComponent(storageKey)}`,
-    publicUrl: `/api/assets/download?key=${encodeURIComponent(storageKey)}`,
+    uploadUrl: data.signedUrl,
     storageKey,
     expiresInSeconds,
+    provider: "supabase",
   };
 }
 
