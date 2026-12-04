@@ -1,6 +1,7 @@
 import http from "http";
 import { execFile } from "child_process";
 import { hasValidWorkerSecret } from "./auth.js";
+import { authorizeRenderRequest } from "./ownership.js";
 
 const PORT = process.env.PORT || 3001;
 
@@ -33,35 +34,59 @@ const server = http.createServer((req, res) => {
         req.destroy();
       }
     });
-    req.on("end", () => {
+    req.on("end", async () => {
+      let payload;
       try {
-        const payload = JSON.parse(body || "{}");
-        if (typeof payload.projectId !== "string" || payload.projectId.length > 128) {
-          res.writeHead(400, { "content-type": "application/json" });
-          res.end(JSON.stringify({ error: "Invalid render request" }));
-          return;
-        }
-
-        execFile("ffmpeg", ["-version"], (err, stdout) => {
-          if (err) {
-            res.writeHead(500, { "content-type": "application/json" });
-            res.end(JSON.stringify({ error: "FFmpeg unavailable" }));
-            return;
-          }
-          res.writeHead(202, { "content-type": "application/json" });
-          res.end(
-            JSON.stringify({
-              accepted: true,
-              projectId: payload.projectId,
-              resolution: payload.resolution || "1080p",
-              ffmpegVersion: stdout.split("\n")[0],
-            })
-          );
-        });
+        payload = JSON.parse(body || "{}");
       } catch {
         res.writeHead(400, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "Invalid JSON payload" }));
+        return;
       }
+
+      if (
+        !payload ||
+        typeof payload !== "object" ||
+        Array.isArray(payload) ||
+        typeof payload.projectId !== "string" ||
+        typeof payload.userId !== "string" ||
+        !Array.isArray(payload.inputAssetIds) ||
+        payload.inputAssetIds.length > 100
+      ) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Invalid render request" }));
+        return;
+      }
+
+      try {
+        const authorized = await authorizeRenderRequest(payload);
+        if (!authorized) {
+          res.writeHead(404, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "Not found" }));
+          return;
+        }
+      } catch {
+        res.writeHead(503, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Unable to verify render ownership" }));
+        return;
+      }
+
+      execFile("ffmpeg", ["-version"], (err, stdout) => {
+        if (err) {
+          res.writeHead(500, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "FFmpeg unavailable" }));
+          return;
+        }
+        res.writeHead(202, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            accepted: true,
+            projectId: payload.projectId,
+            resolution: payload.resolution || "1080p",
+            ffmpegVersion: stdout.split("\n")[0],
+          })
+        );
+      });
     });
     return;
   }
