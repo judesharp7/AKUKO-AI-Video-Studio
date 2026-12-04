@@ -22,9 +22,9 @@ This deployment plan outlines the strategy for deploying AKUKO AI Video Studio f
 │  └──────────────┘  └──────────────┘  └──────────────┘          │
 │                                                                  │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐          │
-│  │  Supabase    │  │ Cloudflare   │  │   External   │          │
-│  │  (Database,  │  │     R2       │  │   Services   │          │
-│  │   Auth, RT)  │  │  (Storage)   │  │              │          │
+│  │  Supabase    │  │   Optional   │  │   External   │          │
+│  │  (Database,  │  │  R2/CDN      │  │   Services   │          │
+│  │ Auth, Storage)│  │   Override   │  │              │          │
 │  └──────────────┘  └──────────────┘  └──────────────┘          │
 │                                                                  │
 └─────────────────────────────────────────────────────────────────┘
@@ -46,21 +46,21 @@ External Services:
 - **Purpose**: Local development and testing
 - **Hosting**: Local machine with ngrok for webhooks
 - **Database**: Local Supabase instance or development project
-- **Storage**: Development R2 bucket
+- **Storage**: Supabase Storage `akuko-assets` bucket
 - **URL**: `http://localhost:3000`
 
 ### Staging Environment
 - **Purpose**: Pre-production testing, QA, UAT
 - **Hosting**: Vercel preview deployments
 - **Database**: Staging Supabase project
-- **Storage**: Staging R2 bucket
+- **Storage**: Supabase Storage `akuko-assets` bucket
 - **URL**: `https://akuko-staging.vercel.app`
 
 ### Production Environment
 - **Purpose**: Live application serving real users
 - **Hosting**: Vercel production deployment
 - **Database**: Production Supabase project
-- **Storage**: Production R2 bucket
+- **Storage**: Supabase Storage `akuko-assets` bucket
 - **URL**: `https://akuko.ai` (or configured domain)
 
 ---
@@ -72,7 +72,7 @@ External Services:
 - [ ] GitHub account with repository access
 - [ ] Vercel account (Pro plan recommended for team features)
 - [ ] Supabase account (Pro plan for production)
-- [ ] Cloudflare account with R2 access
+- [ ] Cloudflare account with R2 access (optional)
 - [ ] Trigger.dev account
 - [ ] Anthropic API account
 - [ ] ElevenLabs account
@@ -189,67 +189,35 @@ supabase gen types typescript --local > src/types/database.ts
 
 #### 2.4 Row-Level Security (RLS) Policies
 
-Execute the following SQL in Supabase SQL Editor:
-
-```sql
--- Enable RLS on all tables
-ALTER TABLE users ENABLE ROW LEVEL SECURITY;
-ALTER TABLE projects ENABLE ROW LEVEL SECURITY;
-ALTER TABLE characters ENABLE ROW LEVEL SECURITY;
-ALTER TABLE scenes ENABLE ROW LEVEL SECURITY;
--- ... (repeat for all tables)
-
--- User can only see their own projects
-CREATE POLICY "Users can view own projects"
-  ON projects FOR SELECT
-  USING (auth.uid() = user_id);
-
-CREATE POLICY "Users can insert own projects"
-  ON projects FOR INSERT
-  WITH CHECK (auth.uid() = user_id);
-
-CREATE POLICY "Users can update own projects"
-  ON projects FOR UPDATE
-  USING (auth.uid() = user_id);
-
--- Repeat for all entities...
-```
+Do not use ad-hoc policies or the incomplete example from earlier revisions of
+this plan. Apply migrations `0001` through `0005` in order. Migration
+`0003_security_hardening.sql` enables and forces RLS and installs explicit
+owner policies; `0004_postgres_studio_state.sql` creates the service-only
+per-user state and webhook tables. Then execute
+`supabase/tests/security_rls.sql` and resolve any failures before deploying the
+application.
 
 ---
 
-### Phase 3: Cloudflare R2 Setup
+### Phase 3: Object Storage Setup
 
-#### 3.1 Create R2 Buckets
+Supabase Storage is the default and requires no additional account or bucket provider.
+Migrations `0002_supabase_storage.sql` and `0003_security_hardening.sql` create and
+enforce a private `akuko-assets` bucket with owner-only object policies. Apply
+every migration in order before enabling uploads. Object keys begin with
+`{auth-user-id}/`; uploads use short-lived URLs issued server-side after
+the caller is authenticated. Existing `users/{auth-user-id}/` objects remain
+readable only by that same owner; new uploads do not use that legacy prefix.
+Do not use `getPublicUrl` for customer media.
+Apply `0001` through `0005` in order: `0004_postgres_studio_state.sql` creates
+the owner-scoped Postgres API state and webhook event records; `0005` ensures
+new Supabase Auth users receive a matching profile row.
 
-**Development**:
-1. Go to R2 in Cloudflare dashboard
-2. Create bucket: `akuko-dev-assets`
-3. Note: Bucket name, account ID
+#### 3.1 Cloudflare R2 status
 
-**Staging**:
-1. Create bucket: `akuko-staging-assets`
-
-**Production**:
-1. Create bucket: `akuko-production-assets`
-
-#### 3.2 Generate API Tokens
-
-1. Go to My Profile → API Tokens
-2. Create custom token with R2 permissions
-3. Note: Access Key ID, Secret Access Key
-
-#### 3.3 Configure CORS
-
-```json
-[
-  {
-    "AllowedOrigins": ["http://localhost:3000", "https://akuko-staging.vercel.app", "https://akuko.ai"],
-    "AllowedMethods": ["GET", "PUT", "POST", "DELETE", "HEAD"],
-    "AllowedHeaders": ["*"],
-    "MaxAgeSeconds": 3600
-  }
-]
-```
+R2 is not required. The current R2 upload path is disabled because it does not
+produce a valid SigV4 signature. Do not configure R2 credentials until a
+reviewed presigner is implemented.
 
 ---
 
@@ -272,10 +240,7 @@ Add the following in Trigger.dev dashboard:
 - `ANTHROPIC_API_KEY`
 - `ELEVENLABS_API_KEY`
 - `FAL_API_KEY` or `HIGGSFIELD_API_KEY`
-- `R2_ACCESS_KEY_ID`
-- `R2_SECRET_ACCESS_KEY`
-- `R2_BUCKET_NAME`
-- `R2_ACCOUNT_ID`
+- `SUPABASE_STORAGE_BUCKET=akuko-assets`
 
 ---
 
@@ -377,11 +342,13 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=xxx
 SUPABASE_SERVICE_ROLE_KEY=xxx
 
 # Storage
-R2_ACCESS_KEY_ID=xxx
-R2_SECRET_ACCESS_KEY=xxx
-R2_BUCKET_NAME=akuko-production-assets
-R2_ACCOUNT_ID=xxx
-R2_ENDPOINT=https://xxx.r2.cloudflarestorage.com
+SUPABASE_STORAGE_BUCKET=akuko-assets
+# R2 is disabled until a SigV4 presigner is implemented:
+# R2_ACCESS_KEY_ID=xxx
+# R2_SECRET_ACCESS_KEY=xxx
+# R2_BUCKET_NAME=akuko-production-assets
+# R2_ACCOUNT_ID=xxx
+# R2_ENDPOINT=https://xxx.r2.cloudflarestorage.com
 
 # AI Providers
 ANTHROPIC_API_KEY=xxx
@@ -393,6 +360,8 @@ NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY=xxx
 PAYSTACK_SECRET_KEY=xxx
 STRIPE_SECRET_KEY=xxx
 STRIPE_WEBHOOK_SECRET=xxx
+FLUTTERWAVE_WEBHOOK_SECRET=xxx
+PROVIDER_WEBHOOK_SECRET=xxx
 
 # Observability
 NEXT_PUBLIC_SENTRY_DSN=xxx
@@ -474,6 +443,7 @@ gcloud run deploy ffmpeg-worker \
   --image gcr.io/akuko-production/ffmpeg-worker \
   --platform managed \
   --region us-central1 \
+  --set-env-vars "WORKER_BACKEND_URL=https://akuko.ai" \
   --no-allow-unauthenticated \
   --set-secrets "WORKER_SHARED_SECRET=worker-shared-secret:latest"
 ```
@@ -484,6 +454,10 @@ Configure `WORKER_SHARED_SECRET` as a secret of at least 32 characters in the
 worker environment and send it as a Bearer token only from trusted backend
 services. Do not expose it to browsers or use a `NEXT_PUBLIC_` variable. Cloud
 Run should remain private; configure IAM/OIDC invocation for the backend caller.
+Set `WORKER_BACKEND_URL` to the HTTPS origin of the AKUKO API so each render
+request can verify its project and input assets against the authenticated
+owner's Postgres state before it is accepted. Do not put the Supabase
+service-role key in the worker.
 
 #### 7.3 Alternative: Deploy to Fly.io
 
@@ -500,9 +474,12 @@ fly apps create akuko-ffmpeg-worker
 # Deploy
 fly deploy
 
-# Set secrets
-fly secrets set R2_ACCESS_KEY_ID=xxx
-fly secrets set R2_SECRET_ACCESS_KEY=xxx
+# Set only the secrets needed by the selected providers
+# fly secrets set WORKER_SHARED_SECRET=<at-least-32-character-secret>
+# fly secrets set WORKER_BACKEND_URL=https://akuko.ai
+# R2 is disabled until a SigV4 presigner is implemented:
+# fly secrets set R2_ACCESS_KEY_ID=xxx
+# fly secrets set R2_SECRET_ACCESS_KEY=xxx
 # ... etc
 ```
 
@@ -512,7 +489,11 @@ fly secrets set R2_SECRET_ACCESS_KEY=xxx
 
 #### 8.1 GitHub Actions Workflow
 
-Create `.github/workflows/deploy.yml`:
+The repository includes `.github/workflows/deploy.yml`. Keep
+`package-lock.json` committed because the workflow uses `npm ci`; deployments
+must wait for the lint, type-check, tests, and production build job to pass.
+Configure GitHub Vercel secrets and Vercel environment variables before
+expecting the deploy jobs to succeed. The equivalent workflow shape is:
 
 ```yaml
 name: Deploy
@@ -795,7 +776,7 @@ R2 bucket replication:
 |---------|------|----------------|
 | Vercel | Pro | $20/month |
 | Supabase | Pro | $25/month |
-| Cloudflare R2 | Usage-based | ~$15/month |
+| Cloudflare R2 (optional) | Usage-based | ~$15/month |
 | Trigger.dev | Team | $29/month |
 | CloudRun/Fly.io | Usage-based | ~$50/month |
 | Sentry | Team | $26/month |
