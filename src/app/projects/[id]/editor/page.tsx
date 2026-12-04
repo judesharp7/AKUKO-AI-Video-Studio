@@ -126,7 +126,7 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
 
       <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6 space-y-4">
         {/* Top Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#26262F] bg-[#15151C] px-4 py-3">
+        <div className="editor-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#26262F] bg-[#15151C] px-4 py-3">
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -172,7 +172,7 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
 
         {/* Assets (Left) + Video Preview (Top/Center) */}
         <div className="grid gap-4 lg:grid-cols-12">
-          <aside className="lg:col-span-4 rounded-2xl border border-[#26262F] bg-[#15151C] p-4 space-y-4">
+          <aside className="editor-panel lg:col-span-4 rounded-2xl border border-[#26262F] bg-[#15151C] p-4 space-y-4">
             <h2 className="text-sm font-semibold text-white">Audio &amp; Subtitles</h2>
 
             <div className="space-y-2">
@@ -261,7 +261,7 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
             )}
           </aside>
 
-          <section className="lg:col-span-8 rounded-2xl border border-[#26262F] bg-[#15151C] p-4 flex flex-col justify-center">
+          <section className="editor-panel lg:col-span-8 rounded-2xl border border-[#26262F] bg-[#15151C] p-4 flex flex-col justify-center">
             <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-[#26262F] bg-black flex items-center justify-center">
               {previewVideoUrl ? (
                 <video key={previewVideoUrl} src={previewVideoUrl} controls className="h-full w-full object-contain" />
@@ -278,7 +278,7 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
         </div>
 
         {/* Multi-Track Timeline (Desktop Full / Mobile Read-Only Prompt) */}
-        <section className="rounded-2xl border border-[#26262F] bg-[#15151C] p-4 space-y-3">
+        <section className="editor-panel rounded-2xl border border-[#26262F] bg-[#15151C] p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-white">Multi-Track Timeline</h2>
             <span className="font-mono text-xs text-[#A1A1AA]">
@@ -303,7 +303,7 @@ export default function EditorPage({ params }: { params: Promise<{ id: string }>
                     type="button"
                     onClick={() => selectClip(clip.id)}
                     style={{ minWidth: `${Math.max(90, clip.duration * 10)}px` }}
-                    className={`rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                    className={`rounded-lg border px-2.5 py-2 text-left text-xs transition-transform hover:-translate-y-px ${
                       selectedClip?.id === clip.id
                         ? "border-[#7C5CFF] bg-[#7C5CFF]/25 text-white"
                         : "border-[#26262F] bg-[#0B0B10] text-[#A1A1AA] hover:text-white"
