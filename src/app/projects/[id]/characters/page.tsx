@@ -6,6 +6,8 @@ import Link from "next/link";
 import { ArrowRight, Lock, Unlock, RefreshCw, Sparkles, Plus, Trash2, ThumbsUp, Volume2 } from "lucide-react";
 import { StudioStepbar } from "@/components/studio/StudioStepbar";
 import { ErrorBanner, LoadingActivity } from "@/components/studio/StateFeedback";
+import { MotionProvider } from "@/components/motion/MotionProvider";
+import { ScrollReveal } from "@/components/motion/ScrollReveal";
 import type { Character, Project, UserProfile } from "@/types/database";
 
 export default function CharactersPage({ params }: { params: Promise<{ id: string }> }) {
@@ -130,15 +132,17 @@ export default function CharactersPage({ params }: { params: Promise<{ id: strin
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0B10]">
-      <StudioStepbar
-        projectId={id}
-        projectName={projectData?.project?.name ?? "Project"}
-        currentStep="characters"
-        creditBalance={userData?.user?.credit_balance}
-      />
+    <MotionProvider>
+      <div className="min-h-screen bg-[#0B0B10]">
+        <StudioStepbar
+          projectId={id}
+          projectName={projectData?.project?.name ?? "Project"}
+          currentStep="characters"
+          creditBalance={userData?.user?.credit_balance}
+        />
 
-      <main className="mx-auto max-w-7xl p-6 space-y-8">
+        <main className="mx-auto max-w-7xl p-6 space-y-8">
+        <ScrollReveal>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-white">Character Studio &amp; Reference Kits</h1>
@@ -154,15 +158,17 @@ export default function CharactersPage({ params }: { params: Promise<{ id: strin
             <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
+        </ScrollReveal>
 
         {error && <ErrorBanner message={error} />}
         {busyMsg && <LoadingActivity activity={busyMsg} />}
 
         <div className="grid gap-8 lg:grid-cols-12">
           {/* Create Character Form */}
+          <ScrollReveal className="lg:col-span-4">
           <form
             onSubmit={handleCreateCharacter}
-            className="lg:col-span-4 rounded-2xl border border-[#26262F] bg-[#15151C] p-6 space-y-4 h-fit"
+            className="rounded-2xl border border-[#26262F] bg-[#15151C] p-6 space-y-4 h-fit"
           >
             <h2 className="text-lg font-semibold text-white flex items-center gap-2">
               <Plus className="h-4 w-4 text-[#7C5CFF]" />
@@ -289,9 +295,10 @@ export default function CharactersPage({ params }: { params: Promise<{ id: strin
               Create &amp; Generate Kit
             </button>
           </form>
+          </ScrollReveal>
 
           {/* Character Library */}
-          <div className="lg:col-span-8 space-y-4">
+          <ScrollReveal className="lg:col-span-8 space-y-4">
             {characters.map((char) => {
               const consistency =
                 char.consistency_total > 0
@@ -300,7 +307,7 @@ export default function CharactersPage({ params }: { params: Promise<{ id: strin
               return (
                 <div
                   key={char.id}
-                  className="rounded-2xl border border-[#26262F] bg-[#15151C] p-5 space-y-4"
+                  className="rounded-2xl border border-[#26262F] bg-[#15151C] p-5 space-y-4 transition-transform hover:-translate-y-px"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -398,10 +405,11 @@ export default function CharactersPage({ params }: { params: Promise<{ id: strin
                 </div>
               );
             })}
-          </div>
+          </ScrollReveal>
         </div>
       </main>
-    </div>
+      </div>
+    </MotionProvider>
   );
 }
 
