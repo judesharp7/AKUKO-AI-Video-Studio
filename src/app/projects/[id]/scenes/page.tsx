@@ -50,7 +50,7 @@ function SortableSceneCard({
     <div
       ref={setNodeRef}
       style={style}
-      className="rounded-2xl border border-[#26262F] bg-[#15151C] p-5 space-y-4"
+      className="rounded-2xl border border-[#26262F] bg-[#15151C] p-5 space-y-4 transition-colors hover:border-[#3B3B48]"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
