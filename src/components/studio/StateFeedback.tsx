@@ -14,7 +14,7 @@ export function EmptyState({
   onAction?: () => void;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#26262F] bg-[#15151C]/60 p-10 text-center">
+    <div className="state-feedback-enter flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#26262F] bg-[#15151C]/60 p-10 text-center">
       <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-[#7C5CFF]/15 text-[#7C5CFF]">
         <Sparkles className="h-6 w-6" />
       </div>
@@ -38,7 +38,7 @@ export function LoadingActivity({ activity }: { activity: string }) {
     <div
       role="status"
       aria-live="polite"
-      className="flex items-center gap-3 rounded-xl border border-[#3B82F6]/30 bg-[#3B82F6]/10 px-4 py-3 text-sm text-white"
+      className="state-feedback-enter flex items-center gap-3 rounded-xl border border-[#3B82F6]/30 bg-[#3B82F6]/10 px-4 py-3 text-sm text-white"
     >
       <Loader2 className="h-4 w-4 animate-spin text-[#3B82F6]" />
       <span>{activity}</span>
@@ -58,7 +58,7 @@ export function ErrorBanner({
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 px-4 py-3 text-sm text-white"
+      className="state-feedback-enter flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 px-4 py-3 text-sm text-white"
     >
       <div className="flex items-center gap-2.5">
         <AlertTriangle className="h-4 w-4 shrink-0 text-[#EF4444]" />
