@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as handlePaymentWebhook } from "@/app/api/webhooks/payment/route";
+import { POST as handleProviderWebhook } from "@/app/api/webhooks/provider/[provider]/route";
 import {
   verifyPaymentWebhookSignature,
   verifyProviderWebhookSignature,
@@ -10,7 +11,16 @@ import {
 const secret = "test-webhook-secret";
 const body = '{"event":"test"}';
 const { mockDb } = vi.hoisted(() => ({
-  mockDb: { processedWebhooks: [] as string[] },
+  mockDb: {
+    processedWebhooks: [] as string[],
+    takes: [] as Array<{
+      provider_job_id: string;
+      provider: string;
+      status: string;
+      output_url?: string;
+      completed_at?: string;
+    }>,
+  },
 }));
 
 vi.mock("@/lib/db/store", () => ({
@@ -20,6 +30,7 @@ vi.mock("@/lib/db/store", () => ({
 
 beforeEach(() => {
   mockDb.processedWebhooks.length = 0;
+  mockDb.takes.length = 0;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -113,5 +124,49 @@ describe("webhook signature verification", () => {
     );
     expect(duplicate.status).toBe(200);
     expect(await duplicate.json()).toMatchObject({ deduplicated: true, credited: false });
+  });
+
+  it("authenticates, correlates, and deduplicates provider events", async () => {
+    vi.stubEnv("PROVIDER_WEBHOOK_SECRET", secret);
+    const take = {
+      provider_job_id: "job_1",
+      provider: "fal",
+      status: "running",
+    };
+    mockDb.takes.push(take);
+    const raw = JSON.stringify({
+      event_id: "event_1",
+      provider_job_id: "job_1",
+      status: "complete",
+      output_url: "https://cdn.example/video.mp4",
+    });
+    const signature = createHmac("sha256", secret)
+      .update(`fal.${raw}`)
+      .digest("hex");
+    const makeRequest = (value: string) =>
+      new NextRequest("http://localhost/api/webhooks/provider/fal", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-akuko-provider-signature": value,
+        },
+        body: raw,
+      });
+
+    const response = await handleProviderWebhook(makeRequest(signature), {
+      params: Promise.resolve({ provider: "fal" }),
+    });
+    expect(response.status).toBe(200);
+    expect(take.status).toBe("complete");
+
+    const duplicate = await handleProviderWebhook(makeRequest(signature), {
+      params: Promise.resolve({ provider: "fal" }),
+    });
+    expect(await duplicate.json()).toMatchObject({ deduplicated: true });
+
+    const invalid = await handleProviderWebhook(makeRequest("invalid"), {
+      params: Promise.resolve({ provider: "fal" }),
+    });
+    expect(invalid.status).toBe(401);
   });
 });
