@@ -313,12 +313,23 @@ Add the following in Trigger.dev dashboard:
 2. Create business account
 3. Get public and secret keys
 4. Configure webhook URL
+5. Configure the webhook signature header and store the secret only in the server environment.
 
 **Stripe** (International):
 1. Go to https://stripe.com
 2. Create account
 3. Get API keys
 4. Configure webhook URL
+5. Store the webhook signing secret only in the server environment.
+
+The payment endpoint verifies provider signatures against the raw request body.
+It does not grant credits from client-supplied user IDs or credit amounts.
+Successful payment events remain uncredited until a server-created payment
+intent can be reconciled to the provider transaction.
+
+Provider callbacks must include an `event_id`, `provider_job_id`, and an
+`x-akuko-provider-signature` HMAC-SHA256 signature over
+`<provider>.<raw-request-body>`, using `PROVIDER_WEBHOOK_SECRET`.
 
 #### 5.5 Observability
 
@@ -463,9 +474,16 @@ gcloud run deploy ffmpeg-worker \
   --image gcr.io/akuko-production/ffmpeg-worker \
   --platform managed \
   --region us-central1 \
-  --allow-unauthenticated \
-  --set-env-vars "R2_ACCESS_KEY_ID=xxx,R2_SECRET_ACCESS_KEY=xxx,..."
+  --no-allow-unauthenticated \
+  --set-secrets "WORKER_SHARED_SECRET=worker-shared-secret:latest"
 ```
+
+Create `worker-shared-secret` in Google Secret Manager before deployment and
+grant the Cloud Run service identity Secret Manager Secret Accessor for it.
+Configure `WORKER_SHARED_SECRET` as a secret of at least 32 characters in the
+worker environment and send it as a Bearer token only from trusted backend
+services. Do not expose it to browsers or use a `NEXT_PUBLIC_` variable. Cloud
+Run should remain private; configure IAM/OIDC invocation for the backend caller.
 
 #### 7.3 Alternative: Deploy to Fly.io
 
