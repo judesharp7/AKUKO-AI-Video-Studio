@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { modelRegistry } from "@/lib/providers";
 import { getOwnedProject, readDb, writeDb } from "@/lib/db/store";
 import { parseScriptToScenes } from "@/lib/workflow/pipeline";
+import { signScenePreview } from "@/lib/storage/scene-preview";
 
 async function GETHandler(_req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
@@ -11,7 +12,17 @@ async function GETHandler(_req: NextRequest, { params }: { params: Promise<{ id:
   if (!getOwnedProject(db, authUser.id, id)) {
     return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Project not found." } }, { status: 404 });
   }
-  const scenes = db.scenes.filter((s) => s.project_id === id).sort((a, b) => a.position - b.position);
+  const storedScenes = db.scenes.filter((scene) => scene.project_id === id).sort((a, b) => a.position - b.position);
+  const scenes = await Promise.all(storedScenes.map(async (scene) => {
+    const previewUrl = await signScenePreview(authUser.id, id, scene.id, scene.preview_url);
+    if (!scene.preview_url || previewUrl) return { ...scene, preview_url: previewUrl };
+    return {
+      ...scene,
+      status: scene.status === "complete" ? "failed" as const : scene.status,
+      preview_url: null,
+      error_message: "This preview is no longer available. Generate the scene again to create a private copy.",
+    };
+  }));
   return NextResponse.json({ scenes });
 }
 

@@ -11,7 +11,7 @@ export type ErrorClass =
 export interface ProviderJobResult {
   status: "pending" | "running" | "complete" | "failed" | "blocked";
   outputURL?: string;
-  billedCost: number;
+  billedCost: number | null;
   providerJobId: string;
   errorClass?: ErrorClass;
   errorMessage?: string;
@@ -53,7 +53,7 @@ export interface MusicGenerationInput {
 
 export interface VideoProvider {
   submitJob(input: VideoGenerationInput): Promise<ProviderJobResult>;
-  checkStatus(providerJobId: string): Promise<ProviderJobResult>;
+  checkStatus(providerJobId: string, metadata?: Record<string, unknown>): Promise<ProviderJobResult>;
   cancelJob(providerJobId: string): Promise<{ cancelled: boolean }>;
 }
 

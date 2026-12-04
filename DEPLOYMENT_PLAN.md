@@ -235,12 +235,27 @@ reviewed presigner is implemented.
 #### 4.2 Configure Environment Variables
 
 Add the following in Trigger.dev dashboard:
-- `SUPABASE_URL`
+- `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL`)
 - `SUPABASE_SERVICE_ROLE_KEY`
-- `ANTHROPIC_API_KEY`
-- `ELEVENLABS_API_KEY`
-- `FAL_API_KEY` or `HIGGSFIELD_API_KEY`
 - `SUPABASE_STORAGE_BUCKET=akuko-assets`
+- `FAL_KEY` (or `FAL_API_KEY`, server-side only)
+
+The `scene-generation` task submits each scene to the FAL queue, polls it from
+Trigger.dev, copies the MP4 to the owner's private Supabase Storage path, checks
+the stored size, and only then marks the scene complete. The default endpoint is
+`fal-ai/kling-video/v3/pro/text-to-video`; it supports 3–15 second clips.
+Generated clip downloads are capped at 100 MiB and storage size is verified
+before the scene is marked complete.
+
+Set `TRIGGER_PROJECT_REF` in the local shell before using the Trigger CLI. The
+Vercel app needs `TRIGGER_SECRET_KEY` to enqueue tasks; the Trigger.dev runtime
+needs the Supabase service-role key and FAL key. Do not put either provider key
+in a `NEXT_PUBLIC_` variable. Configure FAL spend alerts and verify the credit rate against the FAL model's
+current price before enabling generation for users.
+
+From the repository root, run `npm run trigger:dev` for development or
+`npm run trigger:deploy` to publish the tasks to the selected Trigger.dev
+project/environment.
 
 ---
 
@@ -350,10 +365,9 @@ SUPABASE_STORAGE_BUCKET=akuko-assets
 # R2_ACCOUNT_ID=xxx
 # R2_ENDPOINT=https://xxx.r2.cloudflarestorage.com
 
-# AI Providers
+# Optional server-side AI providers used by web routes
 ANTHROPIC_API_KEY=xxx
 ELEVENLABS_API_KEY=xxx
-FAL_API_KEY=xxx
 
 # Payments
 NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY=xxx
@@ -376,6 +390,9 @@ TRIGGER_SECRET_KEY=xxx
 NEXT_PUBLIC_APP_URL=https://akuko.ai
 NEXT_PUBLIC_APP_NAME=AKUKO AI Video Studio
 ```
+
+`FAL_KEY`/`FAL_API_KEY` belongs in the Trigger.dev environment, not Vercel,
+because only the background task calls the FAL API.
 
 #### 6.3 Configure Domain (Optional)
 

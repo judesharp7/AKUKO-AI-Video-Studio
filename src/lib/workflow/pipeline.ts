@@ -1,8 +1,8 @@
 import crypto from "crypto";
 import type { Scene, SubtitleCue } from "@/types/database";
-import { llmProvider, modelRegistry, moderatePrompt, videoProvider, voiceProvider } from "@/lib/providers";
-import type { StudioDatabase } from "@/lib/db/store";
-import { appendLedger, getActiveUser } from "@/lib/db/store";
+import { llmProvider, modelRegistry, moderatePrompt, videoProvider } from "@/lib/providers";
+import type { StudioDatabase } from "@/lib/db/studio-core";
+import { appendLedger, getActiveUser } from "@/lib/db/studio-core";
 import { estimateSceneCredits } from "@/lib/credits/ledger";
 
 export function parseScriptToScenes(
@@ -55,10 +55,17 @@ export async function runSceneGeneration(
   db: StudioDatabase,
   scene: Scene,
   userId: string,
-  previousScene?: Scene
+  previousScene?: Scene,
+  generationRunId?: string
 ): Promise<{ scene: Scene; takeId?: string }> {
   const project = db.projects.find((p) => p.id === scene.project_id);
   const user = getActiveUser(db, userId);
+  if (generationRunId) {
+    const existingTake = db.takes.find(
+      (take) => take.scene_id === scene.id && take.parameters?.generationRunId === generationRunId,
+    );
+    if (existingTake) return { scene, takeId: existingTake.id };
+  }
 
   // Enforce locked character reference kit requirement if characters are attached
   if (scene.character_ids.length > 0) {
@@ -82,25 +89,14 @@ export async function runSceneGeneration(
     return { scene };
   }
 
-  // Voice-first timing if dialogue is present
-  if (scene.dialogue.trim()) {
-    const voiceRes = await voiceProvider.synthesize({
-      text: scene.dialogue,
-      settings: {
-        voiceId: "ng_amara",
-        voiceName: "Amara (Nigerian English)",
-        accent: "nigerian_english",
-        emotion: "warm",
-        speed: 1.0,
-      },
-      idempotencyKey: `vox_${scene.id}_${Date.now()}`,
-    });
-    scene.voice_url = voiceRes.outputURL;
-    if (voiceRes.durationSeconds > scene.duration_seconds && voiceRes.durationSeconds <= 15) {
-      scene.duration_seconds = Math.ceil(voiceRes.durationSeconds);
-    }
+  if (user.plan === "free") {
+    scene.status = "blocked";
+    scene.error_message = "Real AI video generation requires a Creator or Studio plan.";
+    scene.updated_at = new Date().toISOString();
+    return { scene };
   }
 
+  scene.duration_seconds = Math.max(3, Math.min(15, Math.round(scene.duration_seconds)));
   const { credits, storyboardMode, modelId } = estimateSceneCredits(scene.duration_seconds, "standard", user.plan);
 
   if (!storyboardMode && user.credit_balance < credits) {
@@ -121,7 +117,7 @@ export async function runSceneGeneration(
     });
   }
 
-  const idempotencyKey = `scene_${scene.id}_${Date.now()}`;
+  const idempotencyKey = `scene_${scene.id}_${generationRunId ?? crypto.randomUUID()}`;
   const referenceImageUrls = db.characters
     .filter((c) => scene.character_ids.includes(c.id))
     .flatMap((c) => c.reference_urls ?? []);
@@ -163,8 +159,14 @@ export async function runSceneGeneration(
   db.takes.unshift({
     id: takeId,
     scene_id: scene.id,
-    provider: storyboardMode ? "storyboard" : "studio_video",
+    provider: storyboardMode ? "storyboard" : "fal",
     model_id: modelId,
+    parameters: {
+      ...result.metadata,
+      generationRunId: generationRunId ?? null,
+      reservedCredits: storyboardMode ? 0 : credits,
+      refunded: result.status === "failed" || result.status === "blocked",
+    },
     input_asset_ids: [],
     provider_job_id: result.providerJobId,
     status: result.status === "complete" ? "complete" : result.status === "blocked" ? "blocked" : "failed",
@@ -174,7 +176,7 @@ export async function runSceneGeneration(
     error_message: result.errorMessage,
     attempt_number: 1,
     created_at: now,
-    completed_at: now,
+    completed_at: result.status === "complete" || result.status === "failed" || result.status === "blocked" ? now : undefined,
   });
 
   if (result.status === "complete") {
@@ -182,6 +184,10 @@ export async function runSceneGeneration(
     scene.selected_take_id = takeId;
     scene.preview_url = result.outputURL;
     scene.progress_text = "Complete";
+    scene.error_message = null;
+  } else if (result.status === "pending" || result.status === "running") {
+    scene.status = result.status === "pending" ? "queued" : "generating";
+    scene.progress_text = result.status === "pending" ? "Waiting for video provider" : "Generating video";
     scene.error_message = null;
   } else {
     // Refund reserved credits automatically on failure or moderation block

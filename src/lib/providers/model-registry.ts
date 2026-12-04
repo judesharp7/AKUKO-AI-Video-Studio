@@ -79,9 +79,9 @@ const VIDEO_MODELS: VideoModelInfo[] = [
     maxConcurrentJobs: 5,
   },
   {
-    id: "studio-standard-v3",
+    id: "fal-ai/kling-video/v3/pro/text-to-video",
     displayName: "Studio Standard",
-    providerKey: "aggregator_a",
+    providerKey: "fal",
     tier: "standard",
     maxClipSeconds: 15,
     supportedAspectRatios: ["16:9", "9:16", "1:1"],
@@ -91,7 +91,6 @@ const VIDEO_MODELS: VideoModelInfo[] = [
     pricePerSecond: 0.08,
     creditsPerSecond: 2,
     available: true,
-    fallbackModelId: "studio-fast-v3",
     maxConcurrentJobs: 5,
   },
   {
@@ -215,8 +214,8 @@ export class ModelRegistry {
   validateSceneDuration(durationSeconds: number, modelId?: string): { valid: boolean; maxSeconds: number; message?: string } {
     const model = modelId ? this.getVideoModelById(modelId) : this.getDefaultModel("standard");
     const maxSeconds = model?.maxClipSeconds ?? 15;
-    if (durationSeconds < 2) {
-      return { valid: false, maxSeconds, message: "Scene duration must be at least 2 seconds." };
+    if (durationSeconds < 3) {
+      return { valid: false, maxSeconds, message: "Scene duration must be at least 3 seconds." };
     }
     if (durationSeconds > maxSeconds) {
       return {

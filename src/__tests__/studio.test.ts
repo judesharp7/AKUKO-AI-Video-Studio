@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET as downloadExport } from "@/app/api/projects/[id]/export/[exportId]/download/route";
 import { GET as getProject } from "@/app/api/projects/[id]/route";
+import { POST as generateProjectScenes } from "@/app/api/projects/[id]/generate/route";
 import fc from "fast-check";
 import {
   isDisposableEmail,
@@ -136,6 +137,36 @@ describe("AKUKO AI Video Studio — Core & Property Tests", () => {
         params: Promise.resolve({ id: "foreign-project" }),
       });
       expect(response.status).toBe(404);
+    } finally {
+      db.projects.splice(0, db.projects.length, ...originalProjects);
+    }
+  });
+
+  it("explains that scenes must exist before a generation task can be queued", async () => {
+    const db = readDb();
+    const originalProjects = [...db.projects];
+    db.projects.unshift({
+      id: "empty-generation-project",
+      user_id: "studio-test-user",
+      name: "Empty project",
+      type: "story",
+      aspect_ratio: "16:9",
+      target_duration_seconds: 600,
+      status: "draft",
+      current_step: "generate",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
+    try {
+      const response = await generateProjectScenes(new NextRequest("http://localhost"), {
+        params: Promise.resolve({ id: "empty-generation-project" }),
+      });
+      const body = await response.json();
+
+      expect(response.status).toBe(400);
+      expect(body.error.code).toBe("NO_SCENES");
+      expect(body.error.userMessage).toContain("Scene Builder");
     } finally {
       db.projects.splice(0, db.projects.length, ...originalProjects);
     }

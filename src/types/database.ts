@@ -142,6 +142,7 @@ export interface Scene {
   visual_prompt: string;
   ai_prompt?: string | null;
   status: SceneStatus;
+  generation_run_id?: string | null;
   selected_take_id?: string | null;
   preview_url?: string | null;
   voice_url?: string | null;

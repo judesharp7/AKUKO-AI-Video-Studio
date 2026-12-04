@@ -1,35 +1,10 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
-import crypto from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type {
-  Asset,
-  Character,
-  CreditLedgerEntry,
-  ExportRecord,
-  Project,
-  Scene,
-  ScriptRecord,
-  SubtitleRecord,
-  Take,
-  TimelineRecord,
-  UserProfile,
-} from "@/types/database";
+import type { StudioDatabase } from "@/lib/db/studio-core";
 
-export interface StudioDatabase {
-  users: UserProfile[];
-  credit_ledger: CreditLedgerEntry[];
-  projects: Project[];
-  characters: Character[];
-  scripts: ScriptRecord[];
-  scenes: Scene[];
-  takes: Take[];
-  assets: Asset[];
-  timelines: TimelineRecord[];
-  subtitles: SubtitleRecord[];
-  exports: ExportRecord[];
-  processedWebhooks: string[];
-}
+export { appendLedger, getActiveUser } from "@/lib/db/studio-core";
+export type { StudioDatabase } from "@/lib/db/studio-core";
 
 const LEGACY_DEMO_USER_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -256,12 +231,6 @@ export function ensureUserProfile(
   return true;
 }
 
-export function getActiveUser(db: StudioDatabase, userId: string): UserProfile {
-  const user = db.users.find((profile) => profile.id === userId);
-  if (!user) throw new Error("Authenticated user profile is not initialized.");
-  return user;
-}
-
 export function getOwnedProject(db: StudioDatabase, userId: string, projectId: string) {
   return db.projects.find((project) => project.id === projectId && project.user_id === userId);
 }
@@ -279,22 +248,5 @@ export function getOwnedScene(db: StudioDatabase, userId: string, sceneId: strin
 export function getOwnedExport(db: StudioDatabase, userId: string, projectId: string, exportId: string) {
   if (!getOwnedProject(db, userId, projectId)) return undefined;
   return db.exports.find((record) => record.id === exportId && record.project_id === projectId);
-}
-
-export function appendLedger(
-  db: StudioDatabase,
-  entry: Omit<CreditLedgerEntry, "id" | "created_at">
-): CreditLedgerEntry {
-  const user = getActiveUser(db, entry.user_id);
-  user.credit_balance = Number((user.credit_balance + entry.delta).toFixed(2));
-  user.updated_at = new Date().toISOString();
-
-  const full: CreditLedgerEntry = {
-    ...entry,
-    id: crypto.randomUUID(),
-    created_at: new Date().toISOString(),
-  };
-  db.credit_ledger.unshift(full);
-  return full;
 }
 

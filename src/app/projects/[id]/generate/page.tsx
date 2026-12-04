@@ -10,6 +10,7 @@ import { MotionProvider } from "@/components/motion/MotionProvider";
 import { ScrollReveal } from "@/components/motion/ScrollReveal";
 import { estimateProjectCredits } from "@/lib/credits/ledger";
 import type { Project, Scene, UserProfile } from "@/types/database";
+import { AlertCircle } from "lucide-react";
 
 function StatusBadge({ status }: { status: Scene["status"] }) {
   if (status === "complete" || status === "approved") {
@@ -29,7 +30,7 @@ function StatusBadge({ status }: { status: Scene["status"] }) {
   if (status === "generating" || status === "queued") {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-[#3B82F6]/15 px-2 py-0.5 text-[11px] font-medium text-[#3B82F6]">
-        <Loader2 className="h-3 w-3 animate-spin" /> Generating
+        <Loader2 className="h-3 w-3 animate-spin" /> {status === "queued" ? "Queued" : "Generating"}
       </span>
     );
   }
@@ -60,6 +61,10 @@ export default function GeneratePage({ params }: { params: Promise<{ id: string 
   const { data: scenesData } = useQuery<{ scenes: Scene[] }>({
     queryKey: ["scenes", id],
     queryFn: async () => (await fetch(`/api/projects/${id}/scenes`)).json(),
+    refetchInterval: (query) =>
+      query.state.data?.scenes.some((scene) => scene.status === "queued" || scene.status === "generating")
+        ? 5000
+        : false,
   });
 
   const scenes = scenesData?.scenes ?? [];
@@ -81,7 +86,7 @@ export default function GeneratePage({ params }: { params: Promise<{ id: string 
   async function handleGenerateScene(sceneId: string) {
     setError(null);
     const idx = scenes.findIndex((s) => s.id === sceneId);
-    setGeneratingMsg(`Creating Scene ${String(idx + 1).padStart(2, "0")} of ${scenes.length} (voice + video)...`);
+    setGeneratingMsg(`Queueing Scene ${String(idx + 1).padStart(2, "0")} of ${scenes.length} for AI video generation...`);
     try {
       const res = await fetch(`/api/scenes/${sceneId}/generate`, { method: "POST" });
       const data = await res.json();
@@ -98,7 +103,7 @@ export default function GeneratePage({ params }: { params: Promise<{ id: string 
 
   async function handleGenerateAll() {
     setError(null);
-    setGeneratingMsg(`Generating ${scenes.length - completedCount} remaining scenes with durable queue...`);
+    setGeneratingMsg(`Queueing ${scenes.length - completedCount} remaining scenes for AI video generation...`);
     try {
       const res = await fetch(`/api/projects/${id}/generate`, { method: "POST" });
       const data = await res.json();
@@ -182,13 +187,15 @@ export default function GeneratePage({ params }: { params: Promise<{ id: string 
               <Coins className="h-3.5 w-3.5 text-[#F59E0B]" />
               Est. Cost:{" "}
               <span className="font-mono text-white">
-                {estimate.storyboardMode ? "0 (Storyboard Mode)" : `${estimate.totalCredits} credits`}
+                {userData?.user?.plan === "free"
+                  ? "Creator or Studio plan required"
+                  : `${estimate.totalCredits} credits`}
               </span>
             </div>
             <button
               type="button"
               onClick={handleGenerateAll}
-              disabled={Boolean(generatingMsg) || completedCount === scenes.length}
+              disabled={Boolean(generatingMsg) || scenes.length === 0 || completedCount === scenes.length}
               className="inline-flex items-center gap-2 rounded-xl studio-gradient px-4 py-2 text-sm font-semibold text-white hover:opacity-95 transition disabled:opacity-50"
             >
               <Sparkles className="h-4 w-4" />
@@ -207,6 +214,20 @@ export default function GeneratePage({ params }: { params: Promise<{ id: string 
 
         {error && <ErrorBanner message={error} />}
         {generatingMsg && <LoadingActivity activity={generatingMsg} />}
+        {scenesData && scenes.length === 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#26262F] bg-[#15151C] p-5 text-sm text-[#A1A1AA]">
+            <span className="inline-flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 text-[#7C5CFF]" />
+              No scenes yet. Add scenes before starting AI video generation.
+            </span>
+            <Link
+              href={`/projects/${id}/scenes`}
+              className="rounded-lg border border-[#3B3B48] px-3 py-1.5 font-medium text-white hover:border-[#7C5CFF]"
+            >
+              Open Scene Builder
+            </Link>
+          </div>
+        )}
 
         {/* 3-Panel Layout: Scene List (Left) | Preview (Center) | Settings (Right) */}
         <ScrollReveal delay={0.05}>
@@ -233,6 +254,11 @@ export default function GeneratePage({ params }: { params: Promise<{ id: string 
                   <p className="text-xs font-medium text-white truncate">
                     {scene.location_name || "Studio Location"}
                   </p>
+                  {(scene.progress_text || scene.error_message) && (
+                    <p className={`mt-1 text-[11px] ${scene.error_message ? "text-[#F87171]" : "text-[#A1A1AA]"}`}>
+                      {scene.error_message || scene.progress_text}
+                    </p>
+                  )}
                 </button>
               </ScrollReveal>
             ))}
@@ -270,7 +296,11 @@ export default function GeneratePage({ params }: { params: Promise<{ id: string 
                   <button
                     type="button"
                     onClick={() => handleGenerateScene(activeScene.id)}
-                    disabled={Boolean(generatingMsg)}
+                    disabled={
+                      Boolean(generatingMsg) ||
+                      activeScene.status === "queued" ||
+                      activeScene.status === "generating"
+                    }
                     className="inline-flex items-center gap-2 rounded-xl studio-gradient px-4 py-2 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-50"
                   >
                     <Sparkles className="h-4 w-4" />

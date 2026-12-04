@@ -3,6 +3,28 @@ import { withAuthenticatedUser, type AuthenticatedUser } from "@/lib/api/auth";
 import crypto from "crypto";
 import type { EditDecisionList, TimelineClip } from "@/types/database";
 import { getOwnedProject, readDb, writeDb } from "@/lib/db/store";
+import { signScenePreview } from "@/lib/storage/scene-preview";
+
+async function signTimelineSceneVideos(
+  userId: string,
+  projectId: string,
+  timeline: { edit_decision_list: EditDecisionList },
+  scenes: ReturnType<typeof readDb>["scenes"],
+) {
+  const sceneById = new Map(scenes.map((scene) => [scene.id, scene]));
+  const clips = await Promise.all(timeline.edit_decision_list.clips.map(async (clip) => {
+    if (clip.track !== "video" || !clip.sceneId) return clip;
+    const scene = sceneById.get(clip.sceneId);
+    const assetUrl = scene
+      ? await signScenePreview(userId, projectId, scene.id, scene.preview_url)
+      : null;
+    return { ...clip, assetUrl: assetUrl ?? undefined };
+  }));
+  return {
+    ...timeline,
+    edit_decision_list: { ...timeline.edit_decision_list, clips },
+  };
+}
 
 async function GETHandler(_req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
   const { id } = await params;
@@ -12,13 +34,14 @@ async function GETHandler(_req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: { code: "NOT_FOUND", userMessage: "Project not found." } }, { status: 404 });
   }
 
+  const scenes = db.scenes.filter((scene) => scene.project_id === id).sort((a, b) => a.position - b.position);
   const latest = db.timelines.filter((t) => t.project_id === id).sort((a, b) => b.version - a.version)[0];
   if (latest) {
-    return NextResponse.json({ timeline: latest });
+    const timeline = await signTimelineSceneVideos(authUser.id, id, latest, scenes);
+    return NextResponse.json({ timeline });
   }
 
   // Auto-construct initial timeline from scenes
-  const scenes = db.scenes.filter((s) => s.project_id === id).sort((a, b) => a.position - b.position);
   let cursor = 0;
   const clips: TimelineClip[] = [];
 
@@ -85,7 +108,8 @@ async function GETHandler(_req: NextRequest, { params }: { params: Promise<{ id:
   db.timelines.unshift(record);
   writeDb(db);
 
-  return NextResponse.json({ timeline: record });
+  const timeline = await signTimelineSceneVideos(authUser.id, id, record, scenes);
+  return NextResponse.json({ timeline });
 }
 
 async function POSTHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }, authUser: AuthenticatedUser) {
